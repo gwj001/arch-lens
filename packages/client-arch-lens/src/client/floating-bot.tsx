@@ -34,6 +34,8 @@ const SIZE_KEY = 'arch-lens-panel-size'
 /** Default desk window size; 放大/缩小 step it and the corner/edge handles drag it. */
 const BASE_SIZE = { w: 960, h: 640 }
 const MIN_SIZE = { w: 320, h: 240 }
+/** FAB footprint in CSS pixels; mirrors `.fab` in floating-bot.module.css. */
+const FAB_SIZE = 52
 
 /** Clamp a window size into [MIN_SIZE, viewport - margin]. */
 function clampSize(w: number, h: number): { w: number; h: number } {
@@ -72,7 +74,16 @@ export function FloatingBot(props: FloatingBotProps): React.JSX.Element {
   // The desk always follows the sidebar: the target session IS the current
   // session, so no picker and no separate state — a sidebar switch re-renders
   // with the new current and ArchView re-points the data source on its own.
-  const currentSessionId = props.useSessions(state => state.current)
+  //
+  // 0.2.0 dropped `SessionListState.current` (it existed up to 0.1.2-rc.1): the
+  // selected session is now the one the MAIN VIEW retains, so read it off
+  // `retainedBy.mainView` — the same projection ui-layout's DocumentTitle and
+  // ui-session's own publishMain use. Reading the removed field yielded
+  // `undefined` forever, which sent `setSession(null)` and made the backend
+  // fall back to the deployment root (the harness checkout) instead of the
+  // session's workspace.
+  const currentSessionId = props.useSessions(state =>
+    Object.values(state.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id)
   const sessionId = currentSessionId ?? null
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
   const fabDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null)
@@ -252,7 +263,15 @@ export function FloatingBot(props: FloatingBotProps): React.JSX.Element {
       : null,
     h('button', {
       className: `${css.fab} ${busy ? css.busy : ''}`,
-      style: fabPos !== null ? { left: fabPos.x, top: fabPos.y } : undefined,
+      // A restored FAB coordinate may fall outside a smaller viewport (the saved
+      // spot outlives a window resize), which leaves the button unreachable
+      // off-screen. Clamp it against the live viewport like the panel does.
+      style: fabPos !== null
+        ? {
+            left: Math.max(8, Math.min(fabPos.x, vp.w - FAB_SIZE - 8)),
+            top: Math.max(8, Math.min(fabPos.y, vp.h - FAB_SIZE - 8)),
+          }
+        : undefined,
       title: busy ? ui(language, 'fabBusyTitle') : ui(language, 'fabTitle'),
       onMouseDown: onFabDown,
       onClick: () => {
