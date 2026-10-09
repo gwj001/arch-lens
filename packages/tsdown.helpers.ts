@@ -141,7 +141,14 @@ export function clientBundleConfig(id: string, entry: string): UserConfig {
           minify: true,
         })
         const classMap: Record<string, string> = {}
-        for (const [local, exp] of Object.entries(cssExports ?? {})) classMap[local] = exp.name
+        // lightningcss is a Rust NAPI module: its `exports` map is backed by a
+        // Rust HashMap, whose iteration order is randomized per process. Emit
+        // the keys SORTED, or every build rewrites this object literal in a
+        // different order — `lib/client.js` then churns ~100 lines per build
+        // (identical bytes count, identical values) for no semantic change.
+        const cssEntries = Object.entries(cssExports ?? {})
+        cssEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        for (const [local, exp] of cssEntries) classMap[local] = exp.name
         return [
           `const css = ${JSON.stringify(code.toString())};`,
           `const tagId = ${JSON.stringify(`${id}/${basename(fileId)}`)};`,
