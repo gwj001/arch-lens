@@ -32,3 +32,6 @@ index/
 
 # arch-lens AI-generated architecture doc (runtime artifact)
 docs/architecture.md
+
+# 本机 pnpm isolated linker 故障的绕过（node-linker=hoisted），属机器本地配置。
+.npmrc
