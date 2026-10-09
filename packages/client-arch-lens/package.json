@@ -34,7 +34,6 @@
                                "inject":  [
                                               "@deepseek-ai/dsh-api-remotes",
                                               "@deepseek-ai/dsh-client-locale",
-                                              "@deepseek-ai/dsh-client-runtime",
                                               "@deepseek-ai/dsh-client-ui-conversation",
                                               "@deepseek-ai/dsh-client-ui-layout"
                                           ],
@@ -58,14 +57,14 @@
                          },
     "devDependencies":  {
                             "@deepseek-ai/cordis": "4.0.2",
-                            "@deepseek-ai/dsh-api-remotes": "0.1.2-rc.1",
+                            "@deepseek-ai/dsh-api-remotes": "0.2.0-rc.2",
                             "@deepseek-ai/dsh-arch-lens-backend":  "workspace:^",
-                            "@deepseek-ai/dsh-client-store": "0.1.2-rc.1",
-                            "@deepseek-ai/dsh-client-ui-layout": "0.1.2-rc.1",
-                            "@deepseek-ai/dsh-client-ui-renderer": "0.1.2-rc.1",
-                            "@deepseek-ai/dsh-client-ui-session": "0.1.2-rc.1",
-                            "@deepseek-ai/dsh-client-ui-slots": "0.1.2-rc.1",
-                            "@deepseek-ai/dsh-invariants": "0.1.2-rc.1",
+                            "@deepseek-ai/dsh-client-store": "0.2.0-rc.2",
+                            "@deepseek-ai/dsh-client-ui-layout": "0.2.0-rc.2",
+                            "@deepseek-ai/dsh-client-ui-renderer": "0.2.0-rc.2",
+                            "@deepseek-ai/dsh-client-ui-session": "0.2.0-rc.2",
+                            "@deepseek-ai/dsh-client-ui-slots": "0.2.0-rc.2",
+                            "@deepseek-ai/dsh-invariants": "0.2.0-rc.2",
                             "@types/react":  "~18.3.1",
                             "react":  "^18.2.0",
                             "react-dom":  "^18.2.0"
