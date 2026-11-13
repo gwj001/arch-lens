@@ -31,7 +31,8 @@ import { readStructuredCache, writeStructuredCache } from './docsgen.ts'
 import { generateDocChapters, chapterExplainDeps, CHAPTER_REQUIRES } from './docchapter.ts'
 import { writeExplainCache } from './explain-cache.ts'
 import type { DocChaptersOutcome } from './types.ts'
-import { readSequence } from './sequence.ts'
+import { readSequence, preciseCalls } from './sequence.ts'
+import { aggregatePackageCalls } from './symbols.ts'
 import { dependencyFlowchart, entityErDiagram, importEdges, importFlowchart, packageErDiagram, coreFlowchartFromGraph, coreErDiagramFromGraph, overviewFigureFromGraph } from './mermaid.ts'
 import { coreGraph, readCore } from './core.ts'
 import { clearAnalysisProfileCache, regenerateProfileField } from './analysis.ts'
@@ -828,22 +829,41 @@ export class ArchLensService extends TypertRemoteService {
   }
 
   /**
-   * 「调用关系图」真实数据源 — READ ONLY: the real cross-package import
-   * reference edges from the versioned code-index disk cache (facts written
-   * by 「↻ 重新扫描」 only, never by AI; version binding lives in
-   * `readIndexFacts`). Pure cache read: no index-service call, no LLM. Edges
-   * are returned in message shape so the client renders them with the same
-   * call-graph view.
+   * 「调用关系图」数据源。优先级：**精确调用边**（`codeResolve` 编译器前端，
+   * 符号级 → 按包聚合，边标签带被调符号）→ **import 引用边**（代码索引缓存）。
+   * 两者都只读事实缓存、零 LLM；精确结果另存 `index/.arch-lens-resolve.json`
+   * 并按 factsVersion 失效。`source` 让客户端区分徽章文案。
    * @param request - role language for edge labels.
-   * @returns package-level edges, or an error telling the user to rescan first.
+   * @returns package-level edges plus which source produced them, or an error
+   *   telling the user to rescan first.
    */
   @Remote('callGraph')
-  async remoteCallGraph(request: { language?: string }): Promise<{ ok: true; edges: Array<{ from: string; to: string; label: string }> } | { error: string }> {
+  async remoteCallGraph(request: { language?: string }): Promise<{ ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string }> } | { error: string }> {
     const root = this.resolveRoot()
     if (typeof root !== 'string') return root
     try {
       const facts = await readIndexFacts(this.ctx.fs, root)
       if ('error' in facts) return facts
+      // Precision first: compiler-resolved symbol edges (cached by facts
+      // version), aggregated to package pairs. The import-reference view below
+      // remains the fallback for languages without an adapter and for
+      // workspaces where resolution finds nothing cross-package.
+      const precise = await preciseCalls(this.ctx, this.ctx.fs, root, facts.index, this.sessionPolicy())
+      if (precise !== undefined) {
+        const pairs = aggregatePackageCalls(facts.index, precise)
+        if (pairs.length > 0) {
+          const verb = request.language === 'English' ? 'calls' : '调用'
+          const edges = pairs.map(pair => {
+            const symbols = pair.symbols.slice(0, 3)
+            return {
+              from: pair.from,
+              to: pair.to,
+              label: symbols.length === 0 ? `${verb} ${pair.to}` : `${verb} ${symbols.join(', ')}`,
+            }
+          })
+          return { ok: true, source: 'precise' as const, edges }
+        }
+      }
       const edges = importEdges(facts.index)
       const verb = request.language === 'English' ? 'references' : '引用'
       const messages: Array<{ from: string; to: string; label: string }> = []
@@ -851,7 +871,7 @@ export class ArchLensService extends TypertRemoteService {
         for (const to of tos) messages.push({ from, to, label: `${verb} ${to}` })
       }
       if (messages.length === 0) return { error: '工作区没有跨包 import 引用边' }
-      return { ok: true, edges: messages }
+      return { ok: true, source: 'imports' as const, edges: messages }
     } catch (error) {
       return { error: `读取代码索引失败：${error instanceof Error ? error.message : String(error)}` }
     }

@@ -19,7 +19,7 @@
  * resolve; that boundary is deliberate (see the seam's "semantic backends").
  * @module @deepseek-ai/dsh-arch-lens-backend/src/symbols
  */
-import type { CallEdge, CodeExport, CodeImport, CodeIndexResult, CodePackage } from '@deepseek-ai/dsh-code-index';
+import type { CallEdge, CodeExport, CodeImport, CodeIndexResult, CodePackage, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 /** Normalize a path for map keys (`\` → `/`, strip `./` segments anywhere). */
 export declare function normalizePath(path: string): string;
 /** The resolution tables for one workspace index. */
@@ -62,6 +62,33 @@ export declare function resolveSpecifier(table: SymbolTable, spec: string, fromF
  * @returns relative file paths, `/`-separated, unique.
  */
 export declare function workspaceFilesOf(index: CodeIndexResult, language: string): string[];
+/**
+ * Package-level call edges aggregated from compiler-resolved calls: every
+ * `(caller package, callee package)` pair with the symbols and caller files it
+ * was seen in. Same-file/same-package calls are dropped (the graph is
+ * package-level); an empty result means the precise pass found nothing
+ * cross-package and the caller should fall back to import references.
+ * @param index - workspace code index (package/file inventory).
+ * @param calls - resolution output of the `codeResolve` service.
+ * @returns one entry per package pair, symbols de-duplicated in first-seen order.
+ */
+export interface PackageCallEdge {
+    /** Caller package id. */
+    from: string;
+    /** Callee package id. */
+    to: string;
+    /** Callee symbol names observed on this pair. */
+    symbols: string[];
+    /** Caller files that produced the pair. */
+    files: string[];
+}
+/**
+ * Aggregate resolved calls into package pairs.
+ * @param index - workspace code index.
+ * @param calls - compiler-resolved calls.
+ * @returns package-level edges with their symbols.
+ */
+export declare function aggregatePackageCalls(index: CodeIndexResult, calls: readonly ResolvedCall[]): PackageCallEdge[];
 /**
  * Resolve a call edge to the package that owns the callee.
  * @param table - symbol table for the workspace.

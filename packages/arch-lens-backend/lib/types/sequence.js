@@ -548,7 +548,7 @@ export async function resolveSequence(ctx, fs, root, sessionId, index, language,
  * @param sandboxPolicy - session-scoped policy for the resolver cache write.
  * @returns resolved calls, or undefined to keep the syntax-level graph.
  */
-async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
+export async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
     const language = index.language === 'typescript' || index.language === 'python' ? index.language : undefined;
     if (language === undefined)
         return undefined;

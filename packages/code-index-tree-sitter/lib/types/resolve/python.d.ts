@@ -7,7 +7,7 @@
  *
  * The interpreter is discovered once per process. When none is found the
  * adapter reports itself unavailable and the resolver falls back to the syntax
- * layer — a missing Python must never break the desk.
+ * layer 鈥?a missing Python must never break the desk.
  * @module @deepseek-ai/dsh-code-index-tree-sitter/src/resolve/python
  */
 import type { ResolveRequest, ResolvedCall } from '@deepseek-ai/dsh-code-index';

@@ -14673,6 +14673,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 		let _deepseek_ai_dsh_arch_lens_backend_archLens_callGraph_result$schema$value;
 		const _deepseek_ai_dsh_arch_lens_backend_archLens_callGraph_result$schema = () => _deepseek_ai_dsh_arch_lens_backend_archLens_callGraph_result$schema$value ??= union$1([object$2({
 			"ok": literal(true),
+			"source": union$1([literal("precise"), literal("imports")]),
 			"edges": array$3(object$2({
 				"from": string$2(),
 				"to": string$2(),
@@ -15809,13 +15810,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1961,
+						"line": 1981,
 						"column": 9
 					}
 				},
 				"archLens/callGraph": {
 					service: "archLens",
-					description: "「调用关系图」真实数据源 — READ ONLY: the real cross-package import reference edges from the versioned code-index disk cache (facts written by 「↻ 重新扫描」 only, never by AI; version binding lives in `readIndexFacts`). Pure cache read: no index-service call, no LLM. Edges are returned in message shape so the client renders them with the same call-graph view.",
+					description: "「调用关系图」数据源。优先级：**精确调用边**（`codeResolve` 编译器前端， 符号级 → 按包聚合，边标签带被调符号）→ **import 引用边**（代码索引缓存）。 两者都只读事实缓存、零 LLM；精确结果另存 `index/.arch-lens-resolve.json` 并按 factsVersion 失效。`source` 让客户端区分徽章文案。",
 					implementation: "remoteCallGraph",
 					invocation: { kind: "direct" },
 					parameters: [{
@@ -15849,7 +15850,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 						mode: "strict",
 						typeSymbol: "@deepseek-ai/dsh-arch-lens-backend#archLens/callGraph:result",
 						create: _deepseek_ai_dsh_arch_lens_backend_archLens_callGraph_result$schema,
-						description: "package-level edges, or an error telling the user to rescan first.",
+						description: "package-level edges plus which source produced them, or an error telling the user to rescan first.",
 						jsonSchemaError: "typert tool schema: selected union branches overlap or have no required discriminator"
 					},
 					sourceLocation: {
@@ -15878,7 +15879,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1891,
+						"line": 1911,
 						"column": 9
 					}
 				},
@@ -15902,7 +15903,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1908,
+						"line": 1928,
 						"column": 9
 					}
 				},
@@ -15947,7 +15948,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 760,
+						"line": 761,
 						"column": 9
 					}
 				},
@@ -15998,7 +15999,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 976,
+						"line": 996,
 						"column": 9
 					}
 				},
@@ -16042,7 +16043,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1572,
+						"line": 1592,
 						"column": 9
 					}
 				},
@@ -16086,7 +16087,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1823,
+						"line": 1843,
 						"column": 9
 					}
 				},
@@ -16129,7 +16130,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1697,
+						"line": 1717,
 						"column": 9
 					}
 				},
@@ -16182,7 +16183,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1522,
+						"line": 1542,
 						"column": 9
 					}
 				},
@@ -16249,7 +16250,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1460,
+						"line": 1480,
 						"column": 9
 					}
 				},
@@ -16316,7 +16317,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1490,
+						"line": 1510,
 						"column": 9
 					}
 				},
@@ -16415,7 +16416,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1339,
+						"line": 1359,
 						"column": 9
 					}
 				},
@@ -16504,7 +16505,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1923,
+						"line": 1943,
 						"column": 9
 					}
 				},
@@ -16587,7 +16588,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1861,
+						"line": 1881,
 						"column": 9
 					}
 				},
@@ -16639,7 +16640,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1400,
+						"line": 1420,
 						"column": 9
 					}
 				},
@@ -16720,7 +16721,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1278,
+						"line": 1298,
 						"column": 9
 					}
 				},
@@ -16771,7 +16772,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1743,
+						"line": 1763,
 						"column": 9
 					}
 				},
@@ -16830,7 +16831,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1944,
+						"line": 1964,
 						"column": 9
 					}
 				},
@@ -16881,7 +16882,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 615,
+						"line": 616,
 						"column": 9
 					}
 				},
@@ -16926,7 +16927,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 998,
+						"line": 1018,
 						"column": 9
 					}
 				},
@@ -16959,7 +16960,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1260,
+						"line": 1280,
 						"column": 9
 					}
 				},
@@ -17018,7 +17019,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1228,
+						"line": 1248,
 						"column": 9
 					}
 				},
@@ -17111,7 +17112,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1244,
+						"line": 1264,
 						"column": 9
 					}
 				},
@@ -17130,7 +17131,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 466,
+						"line": 467,
 						"column": 9
 					}
 				},
@@ -17175,7 +17176,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1196,
+						"line": 1216,
 						"column": 9
 					}
 				},
@@ -17278,7 +17279,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2039,
+						"line": 2059,
 						"column": 9
 					}
 				},
@@ -17337,7 +17338,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 869,
+						"line": 889,
 						"column": 9
 					}
 				},
@@ -17356,7 +17357,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 787,
+						"line": 788,
 						"column": 9
 					}
 				},
@@ -17375,7 +17376,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 798,
+						"line": 799,
 						"column": 9
 					}
 				},
@@ -17426,7 +17427,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 812,
+						"line": 813,
 						"column": 9
 					}
 				},
@@ -17521,7 +17522,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2074,
+						"line": 2094,
 						"column": 9
 					}
 				},
@@ -17540,7 +17541,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 775,
+						"line": 776,
 						"column": 9
 					}
 				},
@@ -17585,7 +17586,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 896,
+						"line": 916,
 						"column": 9
 					}
 				},
@@ -17636,7 +17637,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2007,
+						"line": 2027,
 						"column": 9
 					}
 				},
@@ -17655,7 +17656,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2022,
+						"line": 2042,
 						"column": 9
 					}
 				},
@@ -17704,7 +17705,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2109,
+						"line": 2129,
 						"column": 9
 					}
 				},
@@ -17783,7 +17784,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2130,
+						"line": 2150,
 						"column": 9
 					}
 				},
@@ -17802,7 +17803,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 483,
+						"line": 484,
 						"column": 9
 					}
 				},
@@ -17821,7 +17822,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 596,
+						"line": 597,
 						"column": 9
 					}
 				},
@@ -17894,7 +17895,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1057,
+						"line": 1077,
 						"column": 9
 					}
 				},
@@ -17945,7 +17946,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1782,
+						"line": 1802,
 						"column": 9
 					}
 				},
@@ -17996,7 +17997,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1035,
+						"line": 1055,
 						"column": 9
 					}
 				},
@@ -18045,7 +18046,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 657,
+						"line": 658,
 						"column": 9
 					}
 				},
@@ -18096,7 +18097,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1983,
+						"line": 2003,
 						"column": 9
 					}
 				}
@@ -18347,9 +18348,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				methodAllOn: "🔬 全部开启",
 				methodAllOff: "全部关闭",
 				seqCodeBadge: "🔍 代码静态调用图（真实调用关系，非时序）",
+				seqPreciseBadge: "🎯 精确调用图（编译器解析到声明，非时序）",
 				seqDocBadge: "📄 文档「时序」章节（逐字提取，主流程时序）",
 				seqAIBadge: "🤖 AI 归纳（非权威，主流程时序）",
 				callGraphSource: "真实 import 引用边（非 AI，来自代码索引）",
+				callGraphPreciseSource: "真实调用边（符号级，编译器解析，非 AI）",
 				generating: "生成{t}…",
 				indexingCopy: "正在生成源码级依赖图（首次索引约 1-2 分钟，自动重试中…）",
 				failLoad: "{t}加载失败：{msg}",
@@ -18548,9 +18551,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				methodAllOn: "🔬 Enable all",
 				methodAllOff: "Disable all",
 				seqCodeBadge: "🔍 Static call graph (real call edges, not temporal)",
+				seqPreciseBadge: "🎯 Precise call graph (compiler-resolved to declarations)",
 				seqDocBadge: "📄 Doc sequence section (verbatim, main-flow sequence)",
 				seqAIBadge: "🤖 AI-induced (non-authoritative, main-flow sequence)",
 				callGraphSource: "Real import reference edges (no AI, from the code index)",
+				callGraphPreciseSource: "Real call edges (symbol-level, compiler-resolved, no AI)",
 				generating: "Generating {t}…",
 				indexingCopy: "Building source-level graph (first index takes 1-2 min; auto-retrying…)",
 				failLoad: "{t} failed: {msg}",
@@ -221375,6 +221380,8 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 			const [sequenceCodeState, setSequenceCodeState] = (0, react.useState)(null);
 			const [sequenceFlowState, setSequenceFlowState] = (0, react.useState)(null);
 			const [callGraphState, setCallGraphState] = (0, react.useState)(null);
+			/** 当前图是否来自精确解析（决定徽章文案）。 */
+			const [callGraphPrecise, setCallGraphPrecise] = (0, react.useState)(false);
 			const [callGraphError, setCallGraphError] = (0, react.useState)(null);
 			const [seqView, setSeqView] = (0, react.useState)("code");
 			const [eventsState, setEventsState] = (0, react.useState)(null);
@@ -221578,6 +221585,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 				setSequenceCodeState(null);
 				setSequenceFlowState(null);
 				setCallGraphState(null);
+				setCallGraphPrecise(false);
 				setCallGraphError(null);
 				setEventsState(null);
 				setEventsMethodsState(null);
@@ -221610,6 +221618,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 					if (generation !== generationRef.current) return;
 					if (data !== null && "ok" in data && data.ok) {
 						setCallGraphState(data.edges);
+						setCallGraphPrecise(data.source === "precise");
 						setCallGraphError(null);
 					} else if (data !== null && "error" in data) setCallGraphError(data.error);
 				}).catch(() => setCallGraphError("调用关系图加载失败"));
@@ -221988,6 +221997,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 						setSequenceCodeState(null);
 						setSequenceFlowState(null);
 						setCallGraphState(null);
+						setCallGraphPrecise(false);
 						setCallGraphError(null);
 						loadSequences(generationRef.current);
 					} else if (staged.kind === "flow") {
@@ -222874,6 +222884,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 					setSequenceCodeState(null);
 					setSequenceFlowState(null);
 					setCallGraphState(null);
+					setCallGraphPrecise(false);
 					setCallGraphError(null);
 					loadSequences(generationRef.current);
 				} else if (tab === "flow") {
@@ -223461,7 +223472,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 						case "concepts": return () => explainData(ui(language, "tabConcepts"), conceptTree, "概念树（架构文档提取或 AI 归纳，source: doc/flow）", void 0, "concepts");
 						case "seq": {
 							const explainSeq = seqView === "code" ? callGraphState : sequenceFlowState === null ? null : sequenceFlowState.messages;
-							const refText = explainSeq === null ? seqView === "flow" ? "主流程时序（暂无数据：点击 🤖 AI 生成，从当前代码归纳核心主流程）" : "调用关系图（暂无数据：请先点击「↻ 重新扫描」生成代码索引）" : seqView === "code" ? "调用关系图（真实 import 引用边，来自代码索引 index/.arch-lens-index.json，非 AI；边的顺序是遍历顺序，不代表执行时序）" : sequenceFlowState?.source === "doc" ? `主流程时序（架构文档「## 时序」章节逐字提取：${sequenceFlowState.ref ?? "架构文档"}）` : "主流程时序（AI 结构化缓存 index/.arch-lens-sequence-<lang>.json，非权威）";
+							const refText = explainSeq === null ? seqView === "flow" ? "主流程时序（暂无数据：点击 🤖 AI 生成，从当前代码归纳核心主流程）" : "调用关系图（暂无数据：请先点击「↻ 重新扫描」生成代码索引）" : seqView === "code" ? callGraphPrecise ? "调用关系图（精确调用边：编译器解析到声明并聚合到包，符号级、非 AI；边的顺序是遍历顺序，不代表执行时序）" : "调用关系图（真实 import 引用边，来自代码索引 index/.arch-lens-index.json，非 AI；边的顺序是遍历顺序，不代表执行时序）" : sequenceFlowState?.source === "doc" ? `主流程时序（架构文档「## 时序」章节逐字提取：${sequenceFlowState.ref ?? "架构文档"}）` : "主流程时序（AI 结构化缓存 index/.arch-lens-sequence-<lang>.json，非权威）";
 							return () => explainData(ui(language, "tabSeq"), explainSeq === null ? [] : explainSeq, refText, seqView === "flow" && sequenceFlowState?.source === "flow" ? "LLM 推断查证数据" : void 0, "seq");
 						}
 						case "flow": return explainFlow;
@@ -223537,7 +223548,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 					}, ui(language, "viewFlow")), (0, react.createElement)("button", {
 						className: arch_view_module_css_default.btn,
 						onClick: () => openFollowUp("seq")
-					}, ui(language, "followUpBtn"))), seqView === "code" ? callGraphState !== null ? (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, ui(language, "seqCodeBadge")), (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, ui(language, "callGraphSource"))), (0, react.createElement)(MermaidView, {
+					}, ui(language, "followUpBtn"))), seqView === "code" ? callGraphState !== null ? (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, ui(language, callGraphPrecise ? "seqPreciseBadge" : "seqCodeBadge")), (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, ui(language, callGraphPrecise ? "callGraphPreciseSource" : "callGraphSource"))), (0, react.createElement)(MermaidView, {
 						key: "callgraph",
 						source: callGraphToMermaid(callGraphState, language),
 						onNodeContext: (label, kind) => selectFollowUpTarget("seq", {

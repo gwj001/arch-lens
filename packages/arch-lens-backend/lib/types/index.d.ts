@@ -320,19 +320,19 @@ export declare class ArchLensService extends TypertRemoteService {
         error: string;
     }>;
     /**
-     * 「调用关系图」真实数据源 — READ ONLY: the real cross-package import
-     * reference edges from the versioned code-index disk cache (facts written
-     * by 「↻ 重新扫描」 only, never by AI; version binding lives in
-     * `readIndexFacts`). Pure cache read: no index-service call, no LLM. Edges
-     * are returned in message shape so the client renders them with the same
-     * call-graph view.
+     * 「调用关系图」数据源。优先级：**精确调用边**（`codeResolve` 编译器前端，
+     * 符号级 → 按包聚合，边标签带被调符号）→ **import 引用边**（代码索引缓存）。
+     * 两者都只读事实缓存、零 LLM；精确结果另存 `index/.arch-lens-resolve.json`
+     * 并按 factsVersion 失效。`source` 让客户端区分徽章文案。
      * @param request - role language for edge labels.
-     * @returns package-level edges, or an error telling the user to rescan first.
+     * @returns package-level edges plus which source produced them, or an error
+     *   telling the user to rescan first.
      */
     remoteCallGraph(request: {
         language?: string;
     }): Promise<{
         ok: true;
+        source: 'precise' | 'imports';
         edges: Array<{
             from: string;
             to: string;

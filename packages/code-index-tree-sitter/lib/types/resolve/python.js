@@ -7,14 +7,14 @@
  *
  * The interpreter is discovered once per process. When none is found the
  * adapter reports itself unavailable and the resolver falls back to the syntax
- * layer — a missing Python must never break the desk.
+ * layer 鈥?a missing Python must never break the desk.
  * @module @deepseek-ai/dsh-code-index-tree-sitter/src/resolve/python
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 /** Hard wall-clock limit for one worker exchange. */
-const TIMEOUT_MS = 60000;
+const TIMEOUT_MS = 25000;
 /** Bytes of worker stderr kept for failure notes. */
 const STDERR_TAIL = 2000;
 /** Candidate interpreters, in preference order (`py -3` is the Windows launcher). */
@@ -22,8 +22,8 @@ const INTERPRETERS = [['python3'], ['python'], ['py', '-3']];
 /** The bundled worker, probed in built and source layouts. */
 function workerPath() {
     const candidates = [
-        new URL('../python/worker.py', import.meta.url), // built: lib/index.js → <pkg>/python/worker.py
-        new URL('../../python/worker.py', import.meta.url), // source: src/resolve/*.ts → <pkg>/python/worker.py
+        new URL('../python/worker.py', import.meta.url), // built: lib/index.js 鈫?<pkg>/python/worker.py
+        new URL('../../python/worker.py', import.meta.url), // source: src/resolve/*.ts 鈫?<pkg>/python/worker.py
     ];
     for (const candidate of candidates) {
         const path = fileURLToPath(candidate);

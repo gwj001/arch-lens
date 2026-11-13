@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Python adapter for the code-resolution seam: runs the bundled worker
  * (`python/worker.py`) as a child process and exchanges one JSON line per
  * request. Python has no in-process frontend available to a Node host, so the
@@ -7,7 +7,7 @@
  *
  * The interpreter is discovered once per process. When none is found the
  * adapter reports itself unavailable and the resolver falls back to the syntax
- * layer — a missing Python must never break the desk.
+ * layer 鈥?a missing Python must never break the desk.
  * @module @deepseek-ai/dsh-code-index-tree-sitter/src/resolve/python
  */
 
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import type { ResolveRequest, ResolvedCall } from '@deepseek-ai/dsh-code-index'
 
 /** Hard wall-clock limit for one worker exchange. */
-const TIMEOUT_MS = 60000
+const TIMEOUT_MS = 25000
 /** Bytes of worker stderr kept for failure notes. */
 const STDERR_TAIL = 2000
 
@@ -27,8 +27,8 @@ const INTERPRETERS: readonly (readonly string[])[] = [['python3'], ['python'], [
 /** The bundled worker, probed in built and source layouts. */
 function workerPath(): string | undefined {
   const candidates = [
-    new URL('../python/worker.py', import.meta.url), // built: lib/index.js → <pkg>/python/worker.py
-    new URL('../../python/worker.py', import.meta.url), // source: src/resolve/*.ts → <pkg>/python/worker.py
+    new URL('../python/worker.py', import.meta.url), // built: lib/index.js 鈫?<pkg>/python/worker.py
+    new URL('../../python/worker.py', import.meta.url), // source: src/resolve/*.ts 鈫?<pkg>/python/worker.py
   ]
   for (const candidate of candidates) {
     const path = fileURLToPath(candidate)
@@ -150,3 +150,4 @@ export async function resolvePython(request: ResolveRequest): Promise<{ adapter:
     child.stdin?.end(`${payload}\n`)
   })
 }
+

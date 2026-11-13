@@ -1,4 +1,4 @@
-/**
+﻿/**
  * TypeScript adapter for the code-resolution seam: runs the TypeScript
  * compiler in-process and turns every call site into "which declaration does
  * this reach".
@@ -32,7 +32,7 @@ const ENTRY_CANDIDATES = ['src/index.ts', 'src/index.tsx', 'index.ts', 'index.ts
 /** Hard cap on resolved calls (pathological repos must not blow up the cache). */
 const MAX_CALLS = 20000
 /** Wall-clock budget; the caller falls back to syntax-level edges when exceeded. */
-const TIME_BUDGET_MS = 25000
+const TIME_BUDGET_MS = 20000
 
 /** One workspace package as the compiler needs it. */
 interface WorkspaceModule {
@@ -127,7 +127,7 @@ function substituteAlias(pattern: string, spec: string): string | null {
   return spec.slice(prefix.length, spec.length - suffix.length)
 }
 
-/** Symbol name a declaration introduces (`launch`, `Store`, `constructor` → class). */
+/** Symbol name a declaration introduces (`launch`, `Store`, `constructor` 鈫?class). */
 function declarationName(tsc: typeof ts, declaration: ts.Declaration): string | undefined {
   if (tsc.isConstructorDeclaration(declaration)) {
     const parent = declaration.parent
@@ -270,3 +270,4 @@ export async function resolveTypeScript(request: ResolveRequest): Promise<{ adap
   if (truncated) notes.push(`TypeScript resolution stopped at its budget (${MAX_CALLS} calls / ${TIME_BUDGET_MS} ms)`)
   return { adapter: 'typescript', calls, notes }
 }
+

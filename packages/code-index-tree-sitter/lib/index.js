@@ -996,11 +996,11 @@ function unwrapIndexEnvelope(text, expectedVersion, language) {
 *
 * The interpreter is discovered once per process. When none is found the
 * adapter reports itself unavailable and the resolver falls back to the syntax
-* layer — a missing Python must never break the desk.
+* layer 鈥?a missing Python must never break the desk.
 * @module @deepseek-ai/dsh-code-index-tree-sitter/src/resolve/python
 */
 /** Hard wall-clock limit for one worker exchange. */
-const TIMEOUT_MS = 6e4;
+const TIMEOUT_MS = 25e3;
 /** Candidate interpreters, in preference order (`py -3` is the Windows launcher). */
 const INTERPRETERS = [
 	["python3"],
@@ -1164,7 +1164,7 @@ const ENTRY_CANDIDATES = [
 /** Hard cap on resolved calls (pathological repos must not blow up the cache). */
 const MAX_CALLS = 2e4;
 /** Wall-clock budget; the caller falls back to syntax-level edges when exceeded. */
-const TIME_BUDGET_MS = 25e3;
+const TIME_BUDGET_MS = 2e4;
 let typescriptModule;
 /** Load the compiler once per process (kept lazy: ~9 MB, unused by Python). */
 function loadTypeScript() {
@@ -1246,7 +1246,7 @@ function substituteAlias(pattern, spec) {
 	if (!spec.startsWith(prefix) || !spec.endsWith(suffix) || spec.length < prefix.length + suffix.length) return null;
 	return spec.slice(prefix.length, spec.length - suffix.length);
 }
-/** Symbol name a declaration introduces (`launch`, `Store`, `constructor` → class). */
+/** Symbol name a declaration introduces (`launch`, `Store`, `constructor` 鈫?class). */
 function declarationName(tsc, declaration) {
 	if (tsc.isConstructorDeclaration(declaration)) {
 		const parent = declaration.parent;

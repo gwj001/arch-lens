@@ -11,8 +11,9 @@
 | TypeScript 适配器（进程内，自定义 host + `noLib`） | ✅ 已落地（`packages/code-index-tree-sitter/src/resolve/ts.ts`） |
 | Python 适配器（子进程 worker：jedi 优先 + `ast` 回退） | ✅ 已落地（`src/resolve/python.ts` + `python/worker.py`） |
 | 服务 `codeResolve` + 侧车缓存 `index/.arch-lens-resolve.json` | ✅ 已落地（`src/resolve/index.ts`） |
-| 调用图链接入（精确边优先，L1/import 回退） | ✅ 后端链路已接（`sequence.ts` 的 `prefer='code'` 分支） |
-| UI 展示（徽章、方法级等待、进度） | ⏳ 未做（M2 剩余：`callGraph` 页签仍用 import 边） |
+| 调用图链接入（精确边优先，L1/import 回退） | ✅ 后端链路已接（`sequence.ts` 的 `prefer='code'` 分支 + `callGraph` RPC） |
+| UI 展示（「调用关系图」页签 + 徽章 + 讲解引用文案） | ✅ 已切精确边（`source: 'precise' \| 'imports'` 驱动徽章） |
+| 方法级等待/进度条 | ⏳ 未做（目前首帧保持 loading 文案） |
 | Java 适配器 | ⏳ 未做（等需求） |
 
 **运行期约束（踩过的坑）**：provider 里**不能 value-import** seam 新增的类。DSH 从源码

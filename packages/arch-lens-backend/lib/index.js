@@ -1505,6 +1505,41 @@ function workspaceFilesOf(index, language) {
 	return [...files];
 }
 /**
+* Aggregate resolved calls into package pairs.
+* @param index - workspace code index.
+* @param calls - compiler-resolved calls.
+* @returns package-level edges with their symbols.
+*/
+function aggregatePackageCalls(index, calls) {
+	const table = buildSymbolTable(index);
+	const pairs = /* @__PURE__ */ new Map();
+	for (const call of calls) {
+		const fromFile = normalizePath$1(call.fromFile);
+		const callerPkg = packageOfPath(table, fromFile);
+		const calleePkg = packageOfPath(table, normalizePath$1(call.toFile));
+		if (callerPkg === void 0 || calleePkg === void 0 || callerPkg === calleePkg) continue;
+		const key = `${callerPkg}\u0000${calleePkg}`;
+		const entry = pairs.get(key);
+		const symbol = call.toSymbol ?? normalizePath$1(call.toFile);
+		if (entry === void 0) pairs.set(key, {
+			from: callerPkg,
+			to: calleePkg,
+			symbols: /* @__PURE__ */ new Set([symbol]),
+			files: /* @__PURE__ */ new Set([fromFile])
+		});
+		else {
+			entry.symbols.add(symbol);
+			entry.files.add(fromFile);
+		}
+	}
+	return [...pairs.values()].map((entry) => ({
+		from: entry.from,
+		to: entry.to,
+		symbols: [...entry.symbols],
+		files: [...entry.files]
+	}));
+}
+/**
 * Resolve a call edge to the package that owns the callee.
 * @param table - symbol table for the workspace.
 * @param edge - one raw call edge from the index.
@@ -8217,14 +8252,13 @@ let ArchLensService = (() => {
 			}
 		}
 		/**
-		* 「调用关系图」真实数据源 — READ ONLY: the real cross-package import
-		* reference edges from the versioned code-index disk cache (facts written
-		* by 「↻ 重新扫描」 only, never by AI; version binding lives in
-		* `readIndexFacts`). Pure cache read: no index-service call, no LLM. Edges
-		* are returned in message shape so the client renders them with the same
-		* call-graph view.
+		* 「调用关系图」数据源。优先级：**精确调用边**（`codeResolve` 编译器前端，
+		* 符号级 → 按包聚合，边标签带被调符号）→ **import 引用边**（代码索引缓存）。
+		* 两者都只读事实缓存、零 LLM；精确结果另存 `index/.arch-lens-resolve.json`
+		* 并按 factsVersion 失效。`source` 让客户端区分徽章文案。
 		* @param request - role language for edge labels.
-		* @returns package-level edges, or an error telling the user to rescan first.
+		* @returns package-level edges plus which source produced them, or an error
+		*   telling the user to rescan first.
 		*/
 		async remoteCallGraph(request) {
 			const root = this.resolveRoot();
@@ -8232,6 +8266,25 @@ let ArchLensService = (() => {
 			try {
 				const facts = await readIndexFacts(this.ctx.fs, root);
 				if ("error" in facts) return facts;
+				const precise = await preciseCalls(this.ctx, this.ctx.fs, root, facts.index, this.sessionPolicy());
+				if (precise !== void 0) {
+					const pairs = aggregatePackageCalls(facts.index, precise);
+					if (pairs.length > 0) {
+						const verb = request.language === "English" ? "calls" : "调用";
+						return {
+							ok: true,
+							source: "precise",
+							edges: pairs.map((pair) => {
+								const symbols = pair.symbols.slice(0, 3);
+								return {
+									from: pair.from,
+									to: pair.to,
+									label: symbols.length === 0 ? `${verb} ${pair.to}` : `${verb} ${symbols.join(", ")}`
+								};
+							})
+						};
+					}
+				}
 				const edges = importEdges(facts.index);
 				const verb = request.language === "English" ? "references" : "引用";
 				const messages = [];
@@ -8243,6 +8296,7 @@ let ArchLensService = (() => {
 				if (messages.length === 0) return { error: "工作区没有跨包 import 引用边" };
 				return {
 					ok: true,
+					source: "imports",
 					edges: messages
 				};
 			} catch (error) {

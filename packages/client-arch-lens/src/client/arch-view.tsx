@@ -247,9 +247,11 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
   // induction). Both are fetched eagerly so switching views is instant.
   const [sequenceCodeState, setSequenceCodeState] = useState<ArchLensSequenceResult | null>(null)
   const [sequenceFlowState, setSequenceFlowState] = useState<ArchLensSequenceResult | null>(null)
-  // 「调用关系图」真实数据源：代码索引里的跨包 import 引用边（非 AI，只读
-  // 缓存）。与主流程时序（sequence 缓存）解耦——调用关系图不再渲染 AI 归纳。
+  // 「调用关系图」数据源：优先编译器解析出的符号级调用边（按包聚合），
+  // 没有精确结果时回落代码索引里的跨包 import 引用边。两者都非 AI、只读缓存。
   const [callGraphState, setCallGraphState] = useState<Array<{ from: string; to: string; label: string }> | null>(null)
+  /** 当前图是否来自精确解析（决定徽章文案）。 */
+  const [callGraphPrecise, setCallGraphPrecise] = useState(false)
   const [callGraphError, setCallGraphError] = useState<string | null>(null)
   const [seqView, setSeqView] = useState<'code' | 'flow'>('code')
   const [eventsState, setEventsState] = useState<CoreEvent[] | null>(null)
@@ -503,6 +505,7 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
     setSequenceCodeState(null)
     setSequenceFlowState(null)
     setCallGraphState(null)
+    setCallGraphPrecise(false)
     setCallGraphError(null)
     setEventsState(null)
     setEventsMethodsState(null)
@@ -528,11 +531,13 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
       if (generation !== generationRef.current) return
       if (data !== null && !('error' in data)) setSequenceFlowState(data)
     }).catch(() => {})
-    // 「调用关系图」真实数据源（纯读索引缓存，非 AI）：跨包 import 引用边。
-    void directRemote<{ ok: true; edges: Array<{ from: string; to: string; label: string }> } | { error: string }>('callGraph', { request: { language } }).then(data => {
+    // 「调用关系图」数据源（非 AI、只读缓存）：优先精确调用边（编译器解析，
+    // 符号级 → 按包聚合），无精确结果时后端回落 import 引用边。
+    void directRemote<{ ok: true; source?: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string }> } | { error: string }>('callGraph', { request: { language } }).then(data => {
       if (generation !== generationRef.current) return
       if (data !== null && 'ok' in data && data.ok) {
         setCallGraphState(data.edges)
+        setCallGraphPrecise(data.source === 'precise')
         setCallGraphError(null)
       } else if (data !== null && 'error' in data) {
         setCallGraphError(data.error)
@@ -995,7 +1000,7 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
     // is milliseconds — this is just a safety margin).
     const refetch = (): void => {
       if (staged.kind === 'concepts') { setConceptTreeState(null); ensureConcepts(true) }
-      else if (staged.kind === 'seq') { setSequenceCodeState(null); setSequenceFlowState(null); setCallGraphState(null); setCallGraphError(null); loadSequences(generationRef.current) }
+      else if (staged.kind === 'seq') { setSequenceCodeState(null); setSequenceFlowState(null); setCallGraphState(null); setCallGraphPrecise(false); setCallGraphError(null); loadSequences(generationRef.current) }
       else if (staged.kind === 'flow') { setFlowMap({}); ensureFlow(generationRef.current, flowView, true) }
       else if (staged.kind === 'interaction') { setEventsState(null); setEventsMethodsState(null); ensureEvents(true) }
       else { fetchCore() }
@@ -1778,7 +1783,7 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
     setMethodPersisted(tab, on)
     setNotice(uiT(language, 'methodToggle', { state: on ? ui(language, 'methodOn') : ui(language, 'methodOff') }))
     if (tab === 'concepts') { setConceptTreeState(null); ensureConcepts(true) }
-    else if (tab === 'seq') { setSequenceCodeState(null); setSequenceFlowState(null); setCallGraphState(null); setCallGraphError(null); loadSequences(generationRef.current) }
+    else if (tab === 'seq') { setSequenceCodeState(null); setSequenceFlowState(null); setCallGraphState(null); setCallGraphPrecise(false); setCallGraphError(null); loadSequences(generationRef.current) }
     else if (tab === 'flow') { setFlowMap({}); ensureFlow(generationRef.current, flowView, true) }
     else if (tab === 'interaction') { setEventsState(null); setEventsMethodsState(null); ensureEvents(true) }
     else if (tab === 'deps') { fetchCore() }
@@ -2446,7 +2451,9 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
           const refText = explainSeq === null
             ? (seqView === 'flow' ? '主流程时序（暂无数据：点击 🤖 AI 生成，从当前代码归纳核心主流程）' : '调用关系图（暂无数据：请先点击「↻ 重新扫描」生成代码索引）')
             : seqView === 'code'
-              ? '调用关系图（真实 import 引用边，来自代码索引 index/.arch-lens-index.json，非 AI；边的顺序是遍历顺序，不代表执行时序）'
+              ? (callGraphPrecise
+                ? '调用关系图（精确调用边：编译器解析到声明并聚合到包，符号级、非 AI；边的顺序是遍历顺序，不代表执行时序）'
+                : '调用关系图（真实 import 引用边，来自代码索引 index/.arch-lens-index.json，非 AI；边的顺序是遍历顺序，不代表执行时序）')
               : sequenceFlowState?.source === 'doc'
                 ? `主流程时序（架构文档「## 时序」章节逐字提取：${sequenceFlowState.ref ?? '架构文档'}）`
                 : '主流程时序（AI 结构化缓存 index/.arch-lens-sequence-<lang>.json，非权威）'
@@ -2555,14 +2562,14 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
             onClick: () => openFollowUp('seq'),
           }, ui(language, 'followUpBtn')),
         ),
-        // 子页签区分渲染与数据源：调用关系图 = 真实 import 引用边（只读代码
-        // 索引缓存，非 AI）；主流程时序 = sequence 缓存的泳道时序图。
+        // 子页签区分渲染与数据源：调用关系图 = 精确调用边（编译器解析，按包聚合；
+        // 无精确结果时回落 import 引用边）；主流程时序 = sequence 缓存的泳道时序图。
         seqView === 'code'
           ? callGraphState !== null
             ? h('div', null,
                 h('div', { className: css.flowMeta },
-                  h('span', { className: css.badge }, ui(language, 'seqCodeBadge')),
-                  h('span', { className: css.flowTitle }, ui(language, 'callGraphSource'))),
+                  h('span', { className: css.badge }, ui(language, callGraphPrecise ? 'seqPreciseBadge' : 'seqCodeBadge')),
+                  h('span', { className: css.flowTitle }, ui(language, callGraphPrecise ? 'callGraphPreciseSource' : 'callGraphSource'))),
                 // 原生 mermaid flowchart 渲染（LR 自动布局）：包级引用边没有
                 // 方法级时序可下钻，故无「动态画图」；右键节点可追问包间关系。
                 h(MermaidView, {

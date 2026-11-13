@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
-import { buildSymbolTable, packageOfPath, resolveCallTarget, resolveSpecifier } from '../src/symbols.ts'
+import { aggregatePackageCalls, buildSymbolTable, packageOfPath, resolveCallTarget, resolveSpecifier } from '../src/symbols.ts'
 
 /**
  * app → lib (aliased import), app → lib's re-export of core, app → shared via
@@ -152,5 +152,29 @@ describe('resolveCallTarget', () => {
     }
     expect(resolveCallTarget(buildSymbolTable(legacy), { fromFile: 'app/main.ts', from: 'main', to: 'run', line: 2 }))
       .toBe('pkg-b')
+  })
+})
+
+describe('aggregatePackageCalls', () => {
+  it('groups compiler-resolved calls by package pair and keeps the symbols', () => {
+    const calls = [
+      { fromFile: 'packages/app/src/main.ts', fromSymbol: 'main', toFile: 'packages/lib/src/impl.ts', toSymbol: 'launch', line: 3, kind: 'call' as const },
+      { fromFile: 'packages/app/src/main.ts', fromSymbol: 'main', toFile: 'packages/lib/src/impl.ts', toSymbol: 'launch', line: 4, kind: 'call' as const },
+      { fromFile: 'packages/app/src/main.ts', fromSymbol: 'main', toFile: 'packages/shared/src/util.ts', toSymbol: 'helper', line: 5, kind: 'call' as const },
+      // Same-package call: the package graph drops it.
+      { fromFile: 'packages/app/src/main.ts', fromSymbol: 'main', toFile: 'packages/app/src/other.ts', toSymbol: 'local', line: 6, kind: 'call' as const },
+      // External declaration (not in the index): dropped.
+      { fromFile: 'packages/app/src/main.ts', fromSymbol: 'main', toFile: 'node_modules/react/index.d.ts', toSymbol: 'useState', line: 7, kind: 'call' as const },
+    ]
+    const edges = aggregatePackageCalls(workspaceIndex(), calls)
+    const lib = edges.find(edge => edge.from === 'app' && edge.to === 'lib')
+    expect(lib).toBeDefined()
+    // Duplicate (file, line, symbol) collapse into one symbol entry.
+    expect(lib!.symbols).toEqual(['launch'])
+    expect(lib!.files).toEqual(['packages/app/src/main.ts'])
+    const shared = edges.find(edge => edge.from === 'app' && edge.to === 'shared')
+    expect(shared!.symbols).toEqual(['helper'])
+    expect(edges.some(edge => edge.to === 'app')).toBe(false)
+    expect(edges.some(edge => edge.to.startsWith('node_modules'))).toBe(false)
   })
 })

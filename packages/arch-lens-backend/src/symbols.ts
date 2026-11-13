@@ -20,7 +20,7 @@
  * @module @deepseek-ai/dsh-arch-lens-backend/src/symbols
  */
 
-import type { CallEdge, CodeExport, CodeImport, CodeIndexResult, CodePackage } from '@deepseek-ai/dsh-code-index'
+import type { CallEdge, CodeExport, CodeImport, CodeIndexResult, CodePackage, ResolvedCall } from '@deepseek-ai/dsh-code-index'
 
 /** Extension probes for a relative/aliased module specifier (import order). */
 const FILE_SUFFIXES = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']
@@ -266,6 +266,59 @@ export function workspaceFilesOf(index: CodeIndexResult, language: string): stri
     for (const exp of pkg.exports ?? []) files.add(normalizePath(exp.file))
   }
   return [...files]
+}
+
+/**
+ * Package-level call edges aggregated from compiler-resolved calls: every
+ * `(caller package, callee package)` pair with the symbols and caller files it
+ * was seen in. Same-file/same-package calls are dropped (the graph is
+ * package-level); an empty result means the precise pass found nothing
+ * cross-package and the caller should fall back to import references.
+ * @param index - workspace code index (package/file inventory).
+ * @param calls - resolution output of the `codeResolve` service.
+ * @returns one entry per package pair, symbols de-duplicated in first-seen order.
+ */
+export interface PackageCallEdge {
+  /** Caller package id. */
+  from: string
+  /** Callee package id. */
+  to: string
+  /** Callee symbol names observed on this pair. */
+  symbols: string[]
+  /** Caller files that produced the pair. */
+  files: string[]
+}
+
+/**
+ * Aggregate resolved calls into package pairs.
+ * @param index - workspace code index.
+ * @param calls - compiler-resolved calls.
+ * @returns package-level edges with their symbols.
+ */
+export function aggregatePackageCalls(index: CodeIndexResult, calls: readonly ResolvedCall[]): PackageCallEdge[] {
+  const table = buildSymbolTable(index)
+  const pairs = new Map<string, { from: string; to: string; symbols: Set<string>; files: Set<string> }>()
+  for (const call of calls) {
+    const fromFile = normalizePath(call.fromFile)
+    const callerPkg = packageOfPath(table, fromFile)
+    const calleePkg = packageOfPath(table, normalizePath(call.toFile))
+    if (callerPkg === undefined || calleePkg === undefined || callerPkg === calleePkg) continue
+    const key = `${callerPkg}\u0000${calleePkg}`
+    const entry = pairs.get(key)
+    const symbol = call.toSymbol ?? normalizePath(call.toFile)
+    if (entry === undefined) {
+      pairs.set(key, { from: callerPkg, to: calleePkg, symbols: new Set([symbol]), files: new Set([fromFile]) })
+    } else {
+      entry.symbols.add(symbol)
+      entry.files.add(fromFile)
+    }
+  }
+  return [...pairs.values()].map(entry => ({
+    from: entry.from,
+    to: entry.to,
+    symbols: [...entry.symbols],
+    files: [...entry.files],
+  }))
 }
 
 /**

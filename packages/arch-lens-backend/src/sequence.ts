@@ -562,7 +562,7 @@ export async function resolveSequence(
  * @param sandboxPolicy - session-scoped policy for the resolver cache write.
  * @returns resolved calls, or undefined to keep the syntax-level graph.
  */
-async function preciseCalls(
+export async function preciseCalls(
   ctx: Context,
   fs: FileSystem,
   root: string,

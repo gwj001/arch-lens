@@ -256,6 +256,39 @@ export function workspaceFilesOf(index, language) {
     return [...files];
 }
 /**
+ * Aggregate resolved calls into package pairs.
+ * @param index - workspace code index.
+ * @param calls - compiler-resolved calls.
+ * @returns package-level edges with their symbols.
+ */
+export function aggregatePackageCalls(index, calls) {
+    const table = buildSymbolTable(index);
+    const pairs = new Map();
+    for (const call of calls) {
+        const fromFile = normalizePath(call.fromFile);
+        const callerPkg = packageOfPath(table, fromFile);
+        const calleePkg = packageOfPath(table, normalizePath(call.toFile));
+        if (callerPkg === undefined || calleePkg === undefined || callerPkg === calleePkg)
+            continue;
+        const key = `${callerPkg}\u0000${calleePkg}`;
+        const entry = pairs.get(key);
+        const symbol = call.toSymbol ?? normalizePath(call.toFile);
+        if (entry === undefined) {
+            pairs.set(key, { from: callerPkg, to: calleePkg, symbols: new Set([symbol]), files: new Set([fromFile]) });
+        }
+        else {
+            entry.symbols.add(symbol);
+            entry.files.add(fromFile);
+        }
+    }
+    return [...pairs.values()].map(entry => ({
+        from: entry.from,
+        to: entry.to,
+        symbols: [...entry.symbols],
+        files: [...entry.files],
+    }));
+}
+/**
  * Resolve a call edge to the package that owns the callee.
  * @param table - symbol table for the workspace.
  * @param edge - one raw call edge from the index.
