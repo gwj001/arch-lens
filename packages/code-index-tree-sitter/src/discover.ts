@@ -146,7 +146,17 @@ async function listDirs(fs: FileSystem, base: string, rel: string): Promise<stri
 
 /** Relative path of a file under the workspace root, `/`-separated. */
 export function relPath(root: string, file: string): string {
-  return file.replace(root.replace(/\\/g, '/'), '').replace(/^[\\/]+/, '').replace(/\\/g, '/')
+  // Normalize BOTH sides: the fs service reports display paths with the host
+  // separator (`D:\repo\...`) while callers pass a forward-slash root
+  // (`D:/repo`), so comparing without normalizing returned the ABSOLUTE path
+  // for every file on Windows — which then leaked into the index, prompts and
+  // the symbol table.
+  const normalizedFile = file.replace(/\\/g, '/')
+  const normalizedRoot = root.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (normalizedRoot === '') return normalizedFile.replace(/^\/+/, '')
+  return normalizedFile.startsWith(`${normalizedRoot}/`)
+    ? normalizedFile.slice(normalizedRoot.length + 1)
+    : normalizedFile.replace(/^\/+/, '')
 }
 
 /**

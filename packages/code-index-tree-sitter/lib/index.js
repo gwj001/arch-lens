@@ -7,7 +7,7 @@ import { Service } from "@deepseek-ai/cordis";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 //#region packages/code-index-tree-sitter/src/discover.ts
 /** Max source files indexed per package (guards pathological repos). */
 const MAX_FILES_PER_PACKAGE = 400;
@@ -139,7 +139,10 @@ async function listDirs(fs, base, rel) {
 }
 /** Relative path of a file under the workspace root, `/`-separated. */
 function relPath(root, file) {
-	return file.replace(root.replace(/\\/g, "/"), "").replace(/^[\\/]+/, "").replace(/\\/g, "/");
+	const normalizedFile = file.replace(/\\/g, "/");
+	const normalizedRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
+	if (normalizedRoot === "") return normalizedFile.replace(/^\/+/, "");
+	return normalizedFile.startsWith(`${normalizedRoot}/`) ? normalizedFile.slice(normalizedRoot.length + 1) : normalizedFile.replace(/^\/+/, "");
 }
 /**
 * Collect source files of a package (bounded, skip dirs excluded).
@@ -1276,7 +1279,7 @@ async function resolveTypeScript(request) {
 	const tsc = await loadTypeScript();
 	const notes = [];
 	const modules = buildModules(request);
-	const absoluteFiles = request.files.map((file) => join(request.root, file));
+	const absoluteFiles = request.files.map((file) => isAbsolute(file) ? file : join(request.root, file));
 	const rootPrefix = `${normalize(request.root).replace(/\/$/, "")}/`;
 	const inWorkspace = (file) => {
 		const normalized = normalize(file);

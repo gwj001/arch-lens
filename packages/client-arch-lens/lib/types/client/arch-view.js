@@ -2592,7 +2592,7 @@ export function ArchView(props) {
                         : overviewFig.status === 'idle'
                             // 失效/从未生成 → 无数据空态（不是"正在加载"）：读路径不自动
                             // 生成，等用户点 🤖 AI 生成 或 🔁 全量重建。
-                            ? noData
+                            ? h('div', { className: css.loading }, ui(language, 'overviewNoData'))
                             : h('div', { className: css.loading }, ui(language, 'loadingScan'))
                 : dynamicFig !== null && dynamicFig.kind === 'overview' && dynamicFig.status === 'ready' && dynamicFig.diagram !== undefined
                     ? h('div', null, h('div', { className: css.flowMeta }, h('span', { className: css.badge }, ui(language, 'viewAiBadge')), h('span', { className: css.flowTitle }, dynamicFig.title ?? ui(language, 'tabOverview'))), h(MermaidView, { key: 'overview-ai', source: dynamicFig.diagram, onNodeContext: (label, kind) => selectFollowUpTarget('overview', { kind, label }), onRenderError: () => invalidateDynamicFigure(dynamicFig.kind, dynamicFig.key) }))

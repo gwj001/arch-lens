@@ -18365,6 +18365,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				tipFlow: "流程图：文档流程块逐字渲染（有据）；无文档时按视角 AI 归纳——事件驱动 / 数据管道两视角一次生成、切换即看；点 🤖 AI 生成同时重生成两视角",
 				tipInteraction: "核心交互图：生产者 → 事件 → 消费者，点击事件节点查看详情",
 				noDataFigure: "暂无数据：点击 🤖 AI 生成，从当前代码生成此图",
+				overviewNoData: "暂无数据：这张图由「AI 选出的核心包」+ 规则拼装，重扫会清空核心包选择。点 🤖 AI 生成 重建（一次 LLM 选包，之后零 LLM）。",
 				tipDeps: "依赖图（Mermaid）：包间 peerDependencies 关系",
 				tipOverview: "架构概览：核心包 + 一句话职责 + 源码 import 边（AI 选包、规则拼装，零 LLM）；「AI 生成」子页签 = 纯 LLM 分层总览（点 🤖 AI 生成后内联展示，讲解跟随当前子页签）",
 				tipCatalog: "包目录 # 职责：{count} 个包，点击任意一行查看详情并 AI 讲解",
@@ -18570,6 +18571,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				tipFlow: "Flow: doc flow block rendered verbatim (grounded); otherwise AI-induced by viewpoint — Event-driven / Data pipeline are generated together in one call, switching is instant; 🤖 AI generate regenerates both",
 				tipInteraction: "Interactions: producer → event → consumer; click an event for details",
 				noDataFigure: "No data yet: click 🤖 AI generate to derive this figure from the current code",
+				overviewNoData: "No data yet: this figure = AI-picked core packages + rule assembly, and a rescan clears the core selection. Click 🤖 AI generate to rebuild it (one LLM pick, then no LLM).",
 				tipDeps: "Dependencies (Mermaid): peerDependencies between packages",
 				tipOverview: "Overview: core packages + one-line duties + source import edges (AI-picked core, rule-built, zero LLM); the \"AI\" sub-tab is the pure-LLM layered overview (shown inline after 🤖 AI generate; explain follows the active sub-tab)",
 				tipCatalog: "Catalog # duty: {count} packages — click a row for details and AI explain",
@@ -223650,7 +223652,7 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 					})) : overviewFig.status === "error" ? (0, react.createElement)("div", { className: arch_view_module_css_default.loading }, uiT(language, "failLoad", {
 						t: ui(language, "tabOverview"),
 						msg: overviewFig.message
-					})) : overviewFig.status === "idle" ? noData : (0, react.createElement)("div", { className: arch_view_module_css_default.loading }, ui(language, "loadingScan")) : dynamicFig !== null && dynamicFig.kind === "overview" && dynamicFig.status === "ready" && dynamicFig.diagram !== void 0 ? (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, ui(language, "viewAiBadge")), (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, dynamicFig.title ?? ui(language, "tabOverview"))), (0, react.createElement)(MermaidView, {
+					})) : overviewFig.status === "idle" ? (0, react.createElement)("div", { className: arch_view_module_css_default.loading }, ui(language, "overviewNoData")) : (0, react.createElement)("div", { className: arch_view_module_css_default.loading }, ui(language, "loadingScan")) : dynamicFig !== null && dynamicFig.kind === "overview" && dynamicFig.status === "ready" && dynamicFig.diagram !== void 0 ? (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, ui(language, "viewAiBadge")), (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, dynamicFig.title ?? ui(language, "tabOverview"))), (0, react.createElement)(MermaidView, {
 						key: "overview-ai",
 						source: dynamicFig.diagram,
 						onNodeContext: (label, kind) => selectFollowUpTarget("overview", {

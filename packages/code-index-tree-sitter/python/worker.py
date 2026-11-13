@@ -282,7 +282,9 @@ def resolve_with_ast(root, files, modules, deadline):
 
 def handle(request):
     root = os.path.abspath(request["root"])
-    files = request.get("files") or []
+    # Callers send workspace-relative paths; tolerate absolute ones (a provider
+    # that emitted display paths) instead of building bogus joins.
+    files = [_rel(root, f) if os.path.isabs(f) else f for f in (request.get("files") or [])]
     packages = request.get("packages") or []
     modules = _module_map(root, packages, files)
     deadline = time.monotonic() + TIME_BUDGET_S

@@ -243,15 +243,23 @@ function followExport(table, file, name, depth, seen) {
  */
 export function workspaceFilesOf(index, language) {
     const files = new Set();
+    // Index entries are workspace-relative by contract, but a provider running
+    // on Windows historically emitted absolute display paths; normalize both
+    // forms here because the resolver joins these against the workspace root.
+    const rootPrefix = `${normalizePath(index.root).replace(/\/$/, '')}/`;
+    const toRelative = (file) => {
+        const normalized = normalizePath(file);
+        return normalized.startsWith(rootPrefix) ? normalized.slice(rootPrefix.length) : normalized;
+    };
     for (const pkg of index.packages) {
         if (pkg.language !== language)
             continue;
         for (const entity of pkg.entities)
-            files.add(normalizePath(entity.file));
+            files.add(toRelative(entity.file));
         for (const imp of pkg.imports)
-            files.add(normalizePath(imp.from));
+            files.add(toRelative(imp.from));
         for (const exp of pkg.exports ?? [])
-            files.add(normalizePath(exp.file));
+            files.add(toRelative(exp.file));
     }
     return [...files];
 }

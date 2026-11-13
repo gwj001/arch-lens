@@ -2698,7 +2698,7 @@ export function ArchView(props: ArchViewProps): React.JSX.Element {
               : overviewFig.status === 'idle'
                 // 失效/从未生成 → 无数据空态（不是"正在加载"）：读路径不自动
                 // 生成，等用户点 🤖 AI 生成 或 🔁 全量重建。
-                ? noData
+                ? h('div', { className: css.loading }, ui(language, 'overviewNoData'))
                 : h('div', { className: css.loading }, ui(language, 'loadingScan'))
           : dynamicFig !== null && dynamicFig.kind === 'overview' && dynamicFig.status === 'ready' && dynamicFig.diagram !== undefined
             ? h('div', null,

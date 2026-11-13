@@ -18,7 +18,7 @@
  * @module @deepseek-ai/dsh-code-index-tree-sitter/src/resolve/ts
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 /** Extension probes in resolution order (mirrors TS's own preferences). */
 const FILE_SUFFIXES = ['.ts', '.tsx', '.mts', '.cts', '.d.ts'];
 /** Barrel probes appended after a direct file miss. */
@@ -149,7 +149,10 @@ export async function resolveTypeScript(request) {
     const tsc = await loadTypeScript();
     const notes = [];
     const modules = buildModules(request);
-    const absoluteFiles = request.files.map(file => join(request.root, file));
+    // Accept both forms: callers normally pass workspace-relative files, but a
+    // provider that emitted absolute display paths must not silently produce an
+    // empty program (every rootName joins into a bogus path and nothing resolves).
+    const absoluteFiles = request.files.map(file => (isAbsolute(file) ? file : join(request.root, file)));
     // A file belongs to the workspace when it lives under the root and outside
     // node_modules. Both the callers and the callees use this test: a barrel or
     // implementation file pulled in through an import is a legitimate target

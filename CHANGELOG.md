@@ -63,6 +63,14 @@
   `field | resolve` 二选一，新增 `TypertResourceResolveInput`）。
 
 ### Fixed
+- **Windows 上索引路径未相对化**（`discover.relPath` 只规范化了 root 一侧）：fs 服务给出
+  的 display path 用反斜杠、调用方传的 root 用正斜杠，前缀比对必然失败 → 索引里每个文件的
+  `entity.file` / `imports.from` / `entryFiles` 都保留成 `D:/…` 绝对路径，进而让精确解析把
+  `join(root, file)` 拼成非法路径、**一条调用边都解析不出来**（`index/.arch-lens-resolve.json`
+  里就是 `calls: []`）。现在两侧都规范化并按 `root + /` 边界比对；`workspaceFilesOf` 会把历史
+  绝对路径索引归一成相对，TS 适配器与 Python worker 也对绝对入参做了防御。
+- 「架构概览」静态图在重扫后为空时，空态文案说明原因（AI 选出的核心包被清空）与恢复动作，
+  不再只显示通用的「暂无数据」。
 - 升级 DSH 到 `0.2.2-alpha.3` 后学习台打不开、报
   `typert gateway: archLens/setSession: active Service "archLens" is unavailable`：
   后端插件行因 peer 版本不覆盖新宿主，在 profile 启动时被 DSH 停用

@@ -1496,11 +1496,16 @@ function followExport(table, file, name, depth, seen) {
 */
 function workspaceFilesOf(index, language) {
 	const files = /* @__PURE__ */ new Set();
+	const rootPrefix = `${normalizePath$1(index.root).replace(/\/$/, "")}/`;
+	const toRelative = (file) => {
+		const normalized = normalizePath$1(file);
+		return normalized.startsWith(rootPrefix) ? normalized.slice(rootPrefix.length) : normalized;
+	};
 	for (const pkg of index.packages) {
 		if (pkg.language !== language) continue;
-		for (const entity of pkg.entities) files.add(normalizePath$1(entity.file));
-		for (const imp of pkg.imports) files.add(normalizePath$1(imp.from));
-		for (const exp of pkg.exports ?? []) files.add(normalizePath$1(exp.file));
+		for (const entity of pkg.entities) files.add(toRelative(entity.file));
+		for (const imp of pkg.imports) files.add(toRelative(imp.from));
+		for (const exp of pkg.exports ?? []) files.add(toRelative(exp.file));
 	}
 	return [...files];
 }
