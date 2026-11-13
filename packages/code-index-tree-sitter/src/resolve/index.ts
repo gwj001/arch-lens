@@ -34,8 +34,39 @@ interface ResolveCacheEnvelope {
   }
 }
 
+/** One per-language adapter behind the `codeResolve` service. */
+export interface LanguageAdapter {
+  /** Adapter id reported in the outcome (`typescript`, `python-jedi`, ...). */
+  id: string
+  /** Whether this machine can run the adapter right now (cheap, synchronous). */
+  available(): boolean
+  /** Resolve the workspace slice into declaration-level call edges. */
+  resolve(request: ResolveRequest): Promise<{ adapter: string; calls: ResolvedCall[]; notes: string[] }>
+}
+
 /**
- * The `codeResolve` service backed by the TypeScript and Python adapters.
+ * The language registry: the ONLY place a new language is added. Each adapter
+ * owns its carrier (TypeScript runs in-process, Python in a child interpreter)
+ * and the seam contract stays untouched — the service just dispatches by
+ * `request.language`. A language without an entry (e.g. Java today) simply
+ * resolves to "precision unavailable" and the syntax layer answers.
+ */
+export const ADAPTERS: Partial<Record<ResolveLanguage, LanguageAdapter>> = {
+  typescript: {
+    id: 'typescript',
+    available: () => true,
+    resolve: resolveTypeScript,
+  },
+  python: {
+    id: 'python',
+    available: () => pythonInterpreter() !== undefined,
+    resolve: resolvePython,
+  },
+  // java: { id: 'java', available: () => javaparserBridgeAvailable(), resolve: resolveJava },
+}
+
+/**
+ * The `codeResolve` service backed by the language registry.
  *
  * NOTE: this extends cordis's `Service` directly instead of the seam's
  * `CodeResolver` class. When DSH runs from source, tsx's tsconfig `paths` map
@@ -56,8 +87,7 @@ export class CodeResolveService extends Service {
   }
 
   available(language: ResolveLanguage): boolean {
-    if (language === 'typescript') return true
-    return pythonInterpreter() !== undefined
+    return ADAPTERS[language]?.available() === true
   }
 
   async resolve(request: ResolveRequest): Promise<ResolveOutcome> {
@@ -77,9 +107,9 @@ export class CodeResolveService extends Service {
     if (cached !== null) return cached
     request.signal?.throwIfAborted()
 
-    const result = request.language === 'typescript'
-      ? await resolveTypeScript(request)
-      : await resolvePython(request)
+    const adapter = ADAPTERS[request.language]
+    if (adapter === undefined) throw new Error(`no resolve adapter for ${request.language}`)
+    const result = await adapter.resolve(request)
     const outcome: ResolveOutcome = {
       adapter: result.adapter,
       calls: result.calls,

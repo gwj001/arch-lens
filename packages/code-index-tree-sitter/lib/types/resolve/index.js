@@ -17,7 +17,27 @@ const CACHE_FILE = 'index/.arch-lens-resolve.json';
 /** Payload schema revision; bump when ResolvedCall gains/loses fields. */
 const CACHE_SCHEMA = 1;
 /**
- * The `codeResolve` service backed by the TypeScript and Python adapters.
+ * The language registry: the ONLY place a new language is added. Each adapter
+ * owns its carrier (TypeScript runs in-process, Python in a child interpreter)
+ * and the seam contract stays untouched — the service just dispatches by
+ * `request.language`. A language without an entry (e.g. Java today) simply
+ * resolves to "precision unavailable" and the syntax layer answers.
+ */
+export const ADAPTERS = {
+    typescript: {
+        id: 'typescript',
+        available: () => true,
+        resolve: resolveTypeScript,
+    },
+    python: {
+        id: 'python',
+        available: () => pythonInterpreter() !== undefined,
+        resolve: resolvePython,
+    },
+    // java: { id: 'java', available: () => javaparserBridgeAvailable(), resolve: resolveJava },
+};
+/**
+ * The `codeResolve` service backed by the language registry.
  *
  * NOTE: this extends cordis's `Service` directly instead of the seam's
  * `CodeResolver` class. When DSH runs from source, tsx's tsconfig `paths` map
@@ -36,9 +56,7 @@ export class CodeResolveService extends Service {
         this.fs = fs;
     }
     available(language) {
-        if (language === 'typescript')
-            return true;
-        return pythonInterpreter() !== undefined;
+        return ADAPTERS[language]?.available() === true;
     }
     async resolve(request) {
         const key = `${request.language}\u0000${String(request.factsVersion ?? 0)}\u0000${request.root}`;
@@ -58,9 +76,10 @@ export class CodeResolveService extends Service {
         if (cached !== null)
             return cached;
         request.signal?.throwIfAborted();
-        const result = request.language === 'typescript'
-            ? await resolveTypeScript(request)
-            : await resolvePython(request);
+        const adapter = ADAPTERS[request.language];
+        if (adapter === undefined)
+            throw new Error(`no resolve adapter for ${request.language}`);
+        const result = await adapter.resolve(request);
         const outcome = {
             adapter: result.adapter,
             calls: result.calls,

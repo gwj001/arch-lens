@@ -11,10 +11,31 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { Service } from '@deepseek-ai/cordis';
-import type { ResolveLanguage, ResolveOutcome, ResolveRequest } from '@deepseek-ai/dsh-code-index';
+import type { ResolveLanguage, ResolveOutcome, ResolveRequest, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
+/** One per-language adapter behind the `codeResolve` service. */
+export interface LanguageAdapter {
+    /** Adapter id reported in the outcome (`typescript`, `python-jedi`, ...). */
+    id: string;
+    /** Whether this machine can run the adapter right now (cheap, synchronous). */
+    available(): boolean;
+    /** Resolve the workspace slice into declaration-level call edges. */
+    resolve(request: ResolveRequest): Promise<{
+        adapter: string;
+        calls: ResolvedCall[];
+        notes: string[];
+    }>;
+}
 /**
- * The `codeResolve` service backed by the TypeScript and Python adapters.
+ * The language registry: the ONLY place a new language is added. Each adapter
+ * owns its carrier (TypeScript runs in-process, Python in a child interpreter)
+ * and the seam contract stays untouched — the service just dispatches by
+ * `request.language`. A language without an entry (e.g. Java today) simply
+ * resolves to "precision unavailable" and the syntax layer answers.
+ */
+export declare const ADAPTERS: Partial<Record<ResolveLanguage, LanguageAdapter>>;
+/**
+ * The `codeResolve` service backed by the language registry.
  *
  * NOTE: this extends cordis's `Service` directly instead of the seam's
  * `CodeResolver` class. When DSH runs from source, tsx's tsconfig `paths` map
