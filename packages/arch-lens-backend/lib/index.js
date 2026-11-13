@@ -8830,7 +8830,7 @@ let ArchLensService = (() => {
 				const existing = await this.readDynamicFigureFromDisk(root, kind, targetKey, language);
 				const duties = kind === "overview" ? await this.dutyFactsForFigure(root, language) : void 0;
 				const claims = kind === "overview" ? await collectClaimOutlines(this.ctx.fs, root, language) : void 0;
-				const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, true, this.sessionPolicy());
+				const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, kind === "seq-edge", this.sessionPolicy());
 				const prompt = buildDynamicFigurePrompt(kind, index, language, figId, request.target, request.context?.mermaid, duties, existing ?? void 0, claims, resolved);
 				const usageStart = this.sessionUsageSnapshot(this.targetSessionId);
 				this.pendingFigures.set(figId, {

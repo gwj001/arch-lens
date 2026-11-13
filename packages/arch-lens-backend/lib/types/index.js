@@ -1425,7 +1425,10 @@ let ArchLensService = (() => {
                 const claims = kind === 'overview'
                     ? await collectClaimOutlines(this.ctx.fs, root, language)
                     : undefined;
-                const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, true, this.sessionPolicy());
+                // Only the seq-edge drill-down consumes call facts; overview/flow-subgraph
+                // prompts read duties and diagram sources, so they must not pay for a
+                // (possibly cold) resolution pass.
+                const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, kind === 'seq-edge', this.sessionPolicy());
                 const prompt = buildDynamicFigurePrompt(kind, index, language, figId, request.target, request.context?.mermaid, duties, existing ?? undefined, claims, resolved);
                 const usageStart = this.sessionUsageSnapshot(this.targetSessionId);
                 this.pendingFigures.set(figId, {

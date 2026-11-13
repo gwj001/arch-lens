@@ -1039,7 +1039,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'insight records or an error.',
         jsonSchema: {"oneOf":[{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"Package short id."},"provides":{"type":"array","items":{"type":"string"},"description":"Services this package provides (ctx.provide / extends Service / TypertRemoteService)."},"listens":{"type":"array","items":{"type":"string"},"description":"Events this package listens to (ctx.on /"},"tools":{"type":"array","items":{"type":"string"},"description":"Tools this package registers (tools.register / defineTool)."},"remotes":{"type":"array","items":{"type":"string"},"description":"Remote method export names."}},"required":["id","provides","listens","tools","remotes"],"additionalProperties":true}},{"type":"object","properties":{"error":{"type":"string"}},"required":["error"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1994,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1997,"column":9},
     },
     'archLens/callGraph': {
       service: 'archLens',
@@ -1088,7 +1088,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whether a follow-up generation was aborted.',
         jsonSchema: {"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1924,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1927,"column":9},
     },
     'archLens/cancelGeneration': {
       service: 'archLens',
@@ -1104,7 +1104,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whether a generation was aborted.',
         jsonSchema: {"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1941,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1944,"column":9},
     },
     'archLens/component': {
       service: 'archLens',
@@ -1202,7 +1202,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the custom figure (figureId, title, diagram, summary, text), null when nothing matches, or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1605,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1608,"column":9},
     },
     'archLens/customFigureDelete': {
       service: 'archLens',
@@ -1234,7 +1234,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '`{ ok: true }` or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1856,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1859,"column":9},
     },
     'archLens/customFigureList': {
       service: 'archLens',
@@ -1250,7 +1250,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the scene list (figureId, title, text, saved), or an error.',
         jsonSchema: {"oneOf":[{"type":"array","items":{"type":"object","properties":{"figureId":{"type":"string"},"title":{"type":"string"},"text":{"type":"string"},"saved":{"type":"boolean"},"savedAt":{"type":"string"}},"required":["figureId","title","text","saved"],"additionalProperties":true}},{"type":"object","properties":{"error":{"type":"string"}},"required":["error"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1730,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1733,"column":9},
     },
     'archLens/customFigurePrompt': {
       service: 'archLens',
@@ -1283,7 +1283,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the figId + scene figureId + prompt to send, or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1555,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1558,"column":9},
     },
     'archLens/dynamicFigure': {
       service: 'archLens',
@@ -1316,7 +1316,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the cached diagram, or null when absent.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1493,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1496,"column":9},
     },
     'archLens/dynamicFigureFailed': {
       service: 'archLens',
@@ -1349,7 +1349,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '`{ ok: true, removed }` (removed=false: already absent) or error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1523,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1526,"column":9},
     },
     'archLens/dynamicFigurePrompt': {
       service: 'archLens',
@@ -1415,7 +1415,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'event array, null, or an error.',
         jsonSchema: {"oneOf":[{"type":"null","const":null},{"type":"array","items":{"type":"object","properties":{"event":{"type":"string"},"mode":{"type":"string"},"producers":{"type":"array","items":{"type":"string"}},"consumers":{"type":"array","items":{"type":"string"}},"note":{"type":"string"}},"required":["event","mode","producers","consumers","note"],"additionalProperties":true}},{"type":"object","properties":{"error":{"type":"string"}},"required":["error"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1956,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1959,"column":9},
     },
     'archLens/figureFollowUp': {
       service: 'archLens',
@@ -1448,7 +1448,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '与对应 tab 正常 RPC 相同形状的新图数据，或错误。',
         jsonSchemaError: 'typert tool schema: recursive selected type requires a supported JSON value declaration',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1894,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1897,"column":9},
     },
     'archLens/figurePending': {
       service: 'archLens',
@@ -1464,7 +1464,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'pending figures for this root, or null when none.',
         jsonSchema: {"oneOf":[{"type":"null","const":null},{"type":"array","items":{"type":"object","properties":{"figId":{"type":"string"},"kind":{"type":"string"},"stagedAt":{"type":"number"},"sessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"dynamic":{"type":"object","properties":{"kind":{"type":"string"},"targetKey":{"type":"string"}},"required":["kind","targetKey"],"additionalProperties":true}},"required":["figId","kind","stagedAt","sessionId"],"additionalProperties":true}}]},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1433,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1436,"column":9},
     },
     'archLens/figurePrompt': {
       service: 'archLens',
@@ -1530,7 +1530,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'figId + figureId + prompt to send, or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1776,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1779,"column":9},
     },
     'archLens/flow': {
       service: 'archLens',
@@ -1563,7 +1563,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the cached diagram, null, or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1977,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1980,"column":9},
     },
     'archLens/generateAll': {
       service: 'archLens',
@@ -1759,7 +1759,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the accounting snapshot.',
         jsonSchema: {"type":"object","properties":{"totalCalls":{"type":"number"},"totalInTokens":{"type":"number"},"totalOutTokens":{"type":"number"},"totalUsageInTokens":{"type":"number","description":"Provider-reported input/output totals (0 when no usage chunks arrived)."},"totalUsageOutTokens":{"type":"number"},"totalMs":{"type":"number"},"records":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","description":"Call site kind: concept / flow / flow-transcode / seq / events / core / duties / progress / docs-section / docs-full / analysis-structure / analysis-figures / llm (default). Session-driven kinds: figure (🤖 AI 生成 / 动态下钻), draw (🎨 动态出图), explain (讲解), followup (追问重画 — direct llmText)."},"label":{"type":"string","description":"Human-readable label for session-driven calls (e.g. 「AI 生成」); absent for plain direct calls."},"at":{"type":"number","description":"Epoch milliseconds when the call finished."},"inChars":{"type":"number"},"outChars":{"type":"number"},"estInTokens":{"type":"number"},"estOutTokens":{"type":"number"},"usage":{"type":"object","properties":{"inTokens":{"type":"number","description":"Billed input: uncached input + cache-read + cache-write tokens."},"outTokens":{"type":"number","description":"Output tokens (completion)."},"cacheReadTokens":{"type":"number"},"cacheWriteTokens":{"type":"number"},"reasoningTokens":{"type":"number","description":"Reasoning/thinking tokens, when the provider reports them separately."}},"required":["inTokens","outTokens"],"additionalProperties":true,"description":"Provider-reported usage, when the stream emitted a `usage` chunk."},"ms":{"type":"number","description":"Wall time of the call in milliseconds."}},"required":["kind","at","inChars","outChars","estInTokens","estOutTokens","ms"],"additionalProperties":true},"description":"Newest first, capped at 10 (totals above cover EVERY recorded call, persisted across restarts so history is never lost)."}},"required":["totalCalls","totalInTokens","totalOutTokens","totalUsageInTokens","totalUsageOutTokens","totalMs","records"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2072,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2075,"column":9},
     },
     'archLens/mermaidCore': {
       service: 'archLens',
@@ -1890,7 +1890,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'acknowledgement.',
         jsonSchema: {"type":"object","properties":{"ok":{"type":"boolean","const":true}},"required":["ok"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2107,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2110,"column":9},
     },
     'archLens/notes': {
       service: 'archLens',
@@ -1972,7 +1972,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'progress stats plus the generated summary, or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2040,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2043,"column":9},
     },
     'archLens/progressStats': {
       service: 'archLens',
@@ -1988,7 +1988,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'asked/unasked lists and the coverage percentage.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2055,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2058,"column":9},
     },
     'archLens/promptConfig': {
       service: 'archLens',
@@ -2004,7 +2004,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the config and its storage path.',
         jsonSchema: {"type":"object","properties":{"path":{"type":"string"},"config":{"type":"object","properties":{"overviewPrompt":{"type":"string","description":"Overview explain prompt template; `{root}`/`{core}` placeholders allowed."},"explainStyle":{"type":"string","description":"Unit explain style appended to component/event/data questions."},"language":{"type":"string","description":"Output language for all explanations and summaries (default '中文')."},"useDefaults":{"type":"boolean","description":"Use the per-language default templates instead of the saved overrides (default: inferred)."}},"required":[],"additionalProperties":true}},"required":["path","config"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2142,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2145,"column":9},
     },
     'archLens/promptConfigSave': {
       service: 'archLens',
@@ -2037,7 +2037,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'the stored config and its path.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2163,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2166,"column":9},
     },
     'archLens/refresh': {
       service: 'archLens',
@@ -2135,7 +2135,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '`{ ok: true, path }` or an error.',
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1815,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":1818,"column":9},
     },
     'archLens/sequence': {
       service: 'archLens',
@@ -2234,7 +2234,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'id → summary map (whatever is current), null when no cache exists at this facts version, or an error.',
         jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
       },
-      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2016,"column":9},
+      sourceLocation: {"file":"packages/arch-lens-backend/src/index.ts","line":2019,"column":9},
     },
   },
 }, z)

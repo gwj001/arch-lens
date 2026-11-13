@@ -147,6 +147,20 @@ pnpm exec tsdown --config tsdown.config.ts --env.DSH_BUILD_FACE client # client 
 | [docs/design-precise-call-graph.md](docs/design-precise-call-graph.md) | 精确调用图（编译器前端）实施规划与实测成本基线 |
 | [docs/architecture.generated.md](docs/architecture.generated.md) | 旧组装链给本仓库生成的架构文档（历史产物示例；V1 章节管线产出 `architecture-<章>.generated.md`） |
 
+### 6.1 精确调用图（② 编译器前端）
+
+- **能力缝**：`@deepseek-ai/dsh-code-index` 的 `CodeResolver`（服务名 `codeResolve`），
+  输出 `ResolvedCall`：`fromFile/fromSymbol → toFile/toSymbol + line + kind`；
+- **适配器注册表**：`packages/code-index-tree-sitter/src/resolve/index.ts` 的 `ADAPTERS`。
+  已有 TypeScript（进程内编译器，自定义 `CompilerHost` + `noLib`，本仓库 114 文件约 2 s）
+  与 Python（子进程 `python/worker.py`，jedi 优先、stdlib `ast` 兜底）；
+- **加一门语言**：写 `src/resolve/<lang>.ts` 导出 `resolve<Lang>(request)`，在 `ADAPTERS`
+  注册一行（`id` / `available()` / `resolve`），再补夹具测试。缓存、降级、接线都不用动；
+- **缓存**：`index/.arch-lens-resolve.json`（`{v: factsVersion, s: schema, data}`），
+  未知版本不读不写；解析失败/超时/无适配器一律回落语法层，学习台不会因此报错；
+- **消费方**：「调用关系图」页签（徽章 🎯 精确 / 🔍 import 回退）、方法级（🔬）事实
+  （`indexSummary({ resolved })`）、悬停下钻的 `seq-edge` 事实。
+
 ## 7. 贡献
 
 Issues 与 Pull Requests 欢迎。请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)
