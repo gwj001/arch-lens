@@ -14,8 +14,10 @@ import { resolvePython, pythonInterpreter } from "./python.js";
 import { resolveTypeScript } from "./ts.js";
 /** Cache file, shared with the other index artifacts under `index/`. */
 const CACHE_FILE = 'index/.arch-lens-resolve.json';
-/** Payload schema revision; bump when ResolvedCall gains/loses fields. */
-const CACHE_SCHEMA = 1;
+/** Payload schema revision; bump when ResolvedCall gains/loses fields.
+ * v2: v1 could cache an EMPTY result produced by the absolute-path bug (every
+ * rootName joined to a bogus path), so those entries must not be reused. */
+const CACHE_SCHEMA = 2;
 /**
  * The language registry: the ONLY place a new language is added. Each adapter
  * owns its carrier (TypeScript runs in-process, Python in a child interpreter)
