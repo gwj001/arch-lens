@@ -21,7 +21,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
-import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensSequenceResult, ArchLensSequenceMessage } from './types.ts';
 /**
  * Stage 1 (code): derive the call-graph figure from real source-level call
@@ -37,7 +37,7 @@ import type { ArchLensSequenceResult, ArchLensSequenceMessage } from './types.ts
  * @param language - role language (label wording).
  * @returns the code-sourced figure, or null when unusable.
  */
-export declare function buildSequenceFromCalls(index: CodeIndexResult, language: string): ArchLensSequenceResult | null;
+export declare function buildSequenceFromCalls(index: CodeIndexResult, language: string, resolved?: readonly ResolvedCall[]): ArchLensSequenceResult | null;
 /**
  * Fallback stage for the code view: when the static call graph yields no
  * cross-package edges (type-only imports, or calls resolved dynamically

@@ -53,6 +53,16 @@ export declare function resolveSpecifier(table: SymbolTable, spec: string, fromF
     file?: string;
 } | undefined;
 /**
+ * Workspace-relative source files of one language, derived from the index
+ * (declaration files, import sites and re-export files). Used as the input set
+ * for precise resolution — a file that declares nothing and imports nothing
+ * cannot contain a resolvable call.
+ * @param index - workspace code index.
+ * @param language - language id (`typescript` / `python`).
+ * @returns relative file paths, `/`-separated, unique.
+ */
+export declare function workspaceFilesOf(index: CodeIndexResult, language: string): string[];
+/**
  * Resolve a call edge to the package that owns the callee.
  * @param table - symbol table for the workspace.
  * @param edge - one raw call edge from the index.

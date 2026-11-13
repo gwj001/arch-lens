@@ -151,6 +151,9 @@ importers:
       tree-sitter-typescript:
         specifier: ^0.23.2
         version: 0.23.2(tree-sitter@0.21.1)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.6-alpha.2

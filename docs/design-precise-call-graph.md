@@ -3,6 +3,23 @@
 > 目标读者：后续实现者（含 agent）。本文只决定「怎么做、先做什么、验收标准」，
 > 不含实现细节代码；实测数据均在本仓库（114 个 `.ts`、1.3 MB）上跑出。
 
+## 0. 实施状态（2026-11-13）
+
+| 项 | 状态 |
+|---|---|
+| seam `CodeResolver` / `ResolvedCall` / `ResolveRequest` | ✅ 已落地（`packages/code-index/src/resolve.ts`） |
+| TypeScript 适配器（进程内，自定义 host + `noLib`） | ✅ 已落地（`packages/code-index-tree-sitter/src/resolve/ts.ts`） |
+| Python 适配器（子进程 worker：jedi 优先 + `ast` 回退） | ✅ 已落地（`src/resolve/python.ts` + `python/worker.py`） |
+| 服务 `codeResolve` + 侧车缓存 `index/.arch-lens-resolve.json` | ✅ 已落地（`src/resolve/index.ts`） |
+| 调用图链接入（精确边优先，L1/import 回退） | ✅ 后端链路已接（`sequence.ts` 的 `prefer='code'` 分支） |
+| UI 展示（徽章、方法级等待、进度） | ⏳ 未做（M2 剩余：`callGraph` 页签仍用 import 边） |
+| Java 适配器 | ⏳ 未做（等需求） |
+
+**运行期约束（踩过的坑）**：provider 里**不能 value-import** seam 新增的类。DSH 从源码
+启动时 tsx 的 `paths` 会把 `@deepseek-ai/*` 解析到 harness 树上那份旧副本；新符号不存在
+会让整行插件加载失败（`does not provide an export named 'CodeResolver'`）。服务因此本地
+继承 cordis `Service`，seam 类型只做 type-only 引用。
+
 ## 1. 为什么做
 
 现状是 tree-sitter 语法树 + 符号表（①，`symbols.ts`）：能解决别名/默认导入/

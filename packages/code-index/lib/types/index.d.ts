@@ -8,6 +8,8 @@ import { Context, Service } from '@deepseek-ai/cordis';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
 import type { CodeIndexResult } from './types.ts';
 export type { CallEdge, CodeEntity, CodeExport, CodeImport, CodeImportBinding, CodeIndexResult, CodeLanguage, CodePackage, } from './types.ts';
+export type { ResolveLanguage, ResolveOutcome, ResolveRequest, ResolvedCall, } from './resolve.ts';
+export { CodeResolver } from './resolve.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         codeIndex: CodeIndex;

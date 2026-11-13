@@ -11,6 +11,7 @@ import { extractPython } from "./python-adapter.js";
 import { extractTs } from "./ts-adapter.js";
 import { readTsconfigAliases } from "./tsconfig.js";
 import { unwrapIndexEnvelope, wrapIndexEnvelope } from "./envelope.js";
+import { CodeResolveService } from "./resolve/index.js";
 /** Disk cache file under the shared workspace cache directory (`index/`,
  * mirrored from the arch-lens backend's CACHE_DIR so all artifacts land in
  * one place; the cross-package constant is unreachable at runtime because
@@ -21,7 +22,9 @@ const CONCURRENCY = 8;
 /** Service required before indexing can read files. */
 export const inject = ['fs'];
 /**
- * The tree-sitter provider body: provide the codeIndex service.
+ * The tree-sitter provider body: provide the codeIndex service, and the
+ * codeResolve service backed by the compiler-frontend adapters (same package:
+ * both read the same workspace and share the `index/` cache directory).
  * @param ctx - host context.
  */
 export function apply(ctx) {
@@ -29,6 +32,7 @@ export function apply(ctx) {
     if (fs === undefined)
         throw new Error('code-index-tree-sitter requires the fs service');
     new CodeIndexTreeSitter(ctx, fs);
+    new CodeResolveService(ctx, fs);
 }
 /** Extract one source file into imports, entities, calls, and exports by language. */
 function extractFile(rel, source, language) {

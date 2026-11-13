@@ -20,6 +20,14 @@ export type {
   CodePackage,
 } from './types.ts'
 
+export type {
+  ResolveLanguage,
+  ResolveOutcome,
+  ResolveRequest,
+  ResolvedCall,
+} from './resolve.ts'
+export { CodeResolver } from './resolve.ts'
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     codeIndex: CodeIndex

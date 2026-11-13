@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-code-index
  */
 import { Service } from '@deepseek-ai/cordis';
+export { CodeResolver } from "./resolve.js";
 /**
  * Code-index Service Definition contract: index a workspace into packages,
  * entities, imports, and composition. Providers are replaceable (tree-sitter

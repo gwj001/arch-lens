@@ -249,6 +249,26 @@ function followExport(
 }
 
 /**
+ * Workspace-relative source files of one language, derived from the index
+ * (declaration files, import sites and re-export files). Used as the input set
+ * for precise resolution — a file that declares nothing and imports nothing
+ * cannot contain a resolvable call.
+ * @param index - workspace code index.
+ * @param language - language id (`typescript` / `python`).
+ * @returns relative file paths, `/`-separated, unique.
+ */
+export function workspaceFilesOf(index: CodeIndexResult, language: string): string[] {
+  const files = new Set<string>()
+  for (const pkg of index.packages) {
+    if (pkg.language !== language) continue
+    for (const entity of pkg.entities) files.add(normalizePath(entity.file))
+    for (const imp of pkg.imports) files.add(normalizePath(imp.from))
+    for (const exp of pkg.exports ?? []) files.add(normalizePath(exp.file))
+  }
+  return [...files]
+}
+
+/**
  * Resolve a call edge to the package that owns the callee.
  * @param table - symbol table for the workspace.
  * @param edge - one raw call edge from the index.

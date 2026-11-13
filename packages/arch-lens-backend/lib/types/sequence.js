@@ -26,7 +26,7 @@ import { DOC_READ_BYTES, HEADING_RE, resolveDocSet } from "./concept.js";
 import { writeStructuredCache } from "./docsgen.js";
 import { ensureAnalysisProfile } from "./analysis.js";
 import { importEdges } from "./mermaid.js";
-import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget } from "./symbols.js";
+import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget, workspaceFilesOf } from "./symbols.js";
 /** Cache file base name for the sequence figure (same file as LLM writes). */
 const SEQ_CACHE = '.arch-lens-sequence';
 /** Keep cache file names filesystem-safe (language + method level). */
@@ -77,9 +77,10 @@ const ENTRY_CITES = 2;
  * @param language - role language (label wording).
  * @returns the code-sourced figure, or null when unusable.
  */
-export function buildSequenceFromCalls(index, language) {
-    const calls = index.calls;
-    if (calls === undefined || calls.length === 0)
+export function buildSequenceFromCalls(index, language, resolved) {
+    const calls = index.calls ?? [];
+    const precise = resolved !== undefined && resolved.length > 0 ? resolved : undefined;
+    if (precise === undefined && calls.length === 0)
         return null;
     // Cross-file symbol resolution: aliased/default imports, barrels and
     // `export { x } from` chains, and tsconfig path aliases all resolve through
@@ -92,26 +93,49 @@ export function buildSequenceFromCalls(index, language) {
     // graph with edges that never run in the product (e.g. acp → tools via
     // tests/edges.spec.ts).
     const edges = new Map();
-    for (const edge of calls) {
-        const fromFile = normalizePath(edge.fromFile);
-        if (isTestFile(fromFile))
-            continue;
-        const callerPkg = packageOfPath(table, fromFile);
-        if (callerPkg === undefined)
-            continue;
-        // resolveCallTarget already returns undefined for same-package calls.
-        const calleePkg = resolveCallTarget(table, edge);
-        if (calleePkg === undefined)
-            continue;
+    const add = (callerPkg, calleePkg, symbol, fromFile) => {
+        if (callerPkg === calleePkg)
+            return;
         const key = `${callerPkg}\u0000${calleePkg}`;
         const existing = edges.get(key);
         if (existing !== undefined) {
-            existing.syms.add(edge.to);
+            existing.syms.add(symbol);
             if (existing.file === undefined)
                 existing.file = fromFile;
         }
         else {
-            edges.set(key, { to: calleePkg, syms: new Set([edge.to]), file: fromFile });
+            edges.set(key, { to: calleePkg, syms: new Set([symbol]), file: fromFile });
+        }
+    };
+    if (precise !== undefined) {
+        // Compiler-resolved edges: both endpoints are DECLARATION files, so the
+        // package pair needs no import-binding guesswork — this is the precise
+        // source when the codeResolve service produced one.
+        for (const call of precise) {
+            const fromFile = normalizePath(call.fromFile);
+            if (isTestFile(fromFile))
+                continue;
+            const callerPkg = packageOfPath(table, fromFile);
+            const calleePkg = packageOfPath(table, normalizePath(call.toFile));
+            if (callerPkg === undefined || calleePkg === undefined)
+                continue;
+            add(callerPkg, calleePkg, call.toSymbol ?? call.toFile, fromFile);
+        }
+    }
+    // Syntax-level fallback (and the only path without a compiler frontend).
+    if (edges.size === 0) {
+        for (const edge of calls) {
+            const fromFile = normalizePath(edge.fromFile);
+            if (isTestFile(fromFile))
+                continue;
+            const callerPkg = packageOfPath(table, fromFile);
+            if (callerPkg === undefined)
+                continue;
+            // resolveCallTarget already returns undefined for same-package calls.
+            const calleePkg = resolveCallTarget(table, edge);
+            if (calleePkg === undefined)
+                continue;
+            add(callerPkg, calleePkg, edge.to, fromFile);
         }
     }
     if (edges.size === 0)
@@ -444,9 +468,13 @@ export async function readSequence(fs, root, language, methods = false) {
 export async function resolveSequence(ctx, fs, root, sessionId, index, language, sandboxPolicy, prefer = 'code', methodLevel = false, force = false) {
     debug(`[arch-lens] resolveSequence: prefer=${prefer} force=${force} calls=${index.calls?.length ?? 0} packages=${index.packages.length}`);
     if (prefer === 'code') {
-        const fromCalls = buildSequenceFromCalls(index, language);
+        // Compiler frontend first (when the codeResolve service is mounted and the
+        // language has an adapter), then the syntax-level call graph, then the
+        // import-reference view. Each stage is strictly a refinement of the next.
+        const resolved = await preciseCalls(ctx, fs, root, index, sandboxPolicy);
+        const fromCalls = buildSequenceFromCalls(index, language, resolved);
         if (fromCalls !== null) {
-            debug(`[arch-lens] resolveSequence: source=code (${fromCalls.messages.length} messages)`);
+            debug(`[arch-lens] resolveSequence: source=code (${fromCalls.messages.length} messages${resolved === undefined ? '' : ', precise'})`);
             return fromCalls;
         }
         // Fallback: no static call edges (type-only imports / dynamic wiring such
@@ -507,5 +535,42 @@ export async function resolveSequence(ctx, fs, root, sessionId, index, language,
         return { source: 'flow', messages: generated };
     }
     return null;
+}
+/**
+ * Compiler-resolved call edges for this workspace, or undefined when the
+ * `codeResolve` service is absent, has no adapter for the language, or fails.
+ * Precision is an enhancement: every failure path degrades to the syntax-level
+ * graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
+ * @param ctx - host context carrying the optional codeResolve service.
+ * @param fs - filesystem service (cache + facts version).
+ * @param root - workspace root.
+ * @param index - the syntax-level index (package/file inventory).
+ * @param sandboxPolicy - session-scoped policy for the resolver cache write.
+ * @returns resolved calls, or undefined to keep the syntax-level graph.
+ */
+async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
+    const language = index.language === 'typescript' || index.language === 'python' ? index.language : undefined;
+    if (language === undefined)
+        return undefined;
+    const resolver = ctx.get('codeResolve');
+    if (resolver === undefined || !resolver.available(language))
+        return undefined;
+    try {
+        const factsVersion = await readFactVersion(fs, root);
+        const outcome = await resolver.resolve({
+            root,
+            language,
+            packages: index.packages,
+            files: workspaceFilesOf(index, language),
+            factsVersion,
+            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+        });
+        debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === undefined ? '' : ` notes=${outcome.notes.join('; ')}`}`);
+        return outcome.calls.length === 0 ? undefined : outcome.calls;
+    }
+    catch (error) {
+        debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+    }
 }
 //# sourceMappingURL=sequence.js.map

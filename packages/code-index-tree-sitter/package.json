@@ -27,7 +27,8 @@
                     "watch":  "tsdown --watch"
                 },
     "license":  "MIT",
-    "dependencies":  {
+    "dependencies": {
+                         "typescript": "^6.0.3",
                          "tree-sitter":  "^0.21.1",
                          "tree-sitter-typescript":  "^0.23.2",
                          "tree-sitter-python":  "0.23.3",
@@ -46,6 +47,7 @@
                         },
     "files":  [
                   "lib/index.js",
+                  "python/worker.py",
 
                   "lib/types/**/*.d.ts"
               ]

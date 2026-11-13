@@ -8,7 +8,9 @@ import type { Context } from '@deepseek-ai/cordis';
 /** Service required before indexing can read files. */
 export declare const inject: string[];
 /**
- * The tree-sitter provider body: provide the codeIndex service.
+ * The tree-sitter provider body: provide the codeIndex service, and the
+ * codeResolve service backed by the compiler-frontend adapters (same package:
+ * both read the same workspace and share the `index/` cache directory).
  * @param ctx - host context.
  */
 export declare function apply(ctx: Context): void;

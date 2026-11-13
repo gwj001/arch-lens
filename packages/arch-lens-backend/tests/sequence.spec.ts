@@ -352,3 +352,28 @@ describe('sectionText', () => {
     expect(sectionText('# 只有标题', '时序')).toBeNull()
   })
 })
+
+describe('buildSequenceFromCalls with compiler-resolved edges', () => {
+  it('prefers declaration files over import-name matching', () => {
+    const resolved = [
+      { fromFile: 'packages/a/src/index.ts', fromSymbol: 'run', toFile: 'packages/b/src/b.ts', toSymbol: 'doThing', line: 3, kind: 'call' as const },
+      { fromFile: 'packages/b/src/b.ts', fromSymbol: 'doThing', toFile: 'packages/c/src/c.ts', toSymbol: 'store', line: 7, kind: 'call' as const },
+      { fromFile: 'packages/a/src/index.ts', fromSymbol: 'run', toFile: 'packages/d/src/d.ts', toSymbol: 'external', line: 6, kind: 'call' as const },
+    ]
+    // No syntax-level calls at all: only the resolved set can produce edges.
+    const result = buildSequenceFromCalls({ ...threePackageIndex(), calls: [] }, '中文', resolved)
+    expect(result).not.toBeNull()
+    expect(result!.source).toBe('code')
+    expect(result!.messages[0]).toMatchObject({ from: 'a', to: 'pkg-b' })
+    expect(result!.messages[0]!.label).toContain('doThing')
+  })
+
+  it('falls back to syntax-level edges when resolved resolves nothing cross-package', () => {
+    const resolved = [
+      { fromFile: 'packages/a/src/index.ts', toFile: 'packages/a/src/util.ts', toSymbol: 'helper', line: 2, kind: 'call' as const },
+    ]
+    const result = buildSequenceFromCalls(threePackageIndex(), '中文', resolved)
+    expect(result).not.toBeNull()
+    expect(result!.messages[0]).toMatchObject({ from: 'a', to: 'pkg-b' })
+  })
+})

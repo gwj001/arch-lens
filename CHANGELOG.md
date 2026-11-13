@@ -10,6 +10,22 @@
 ## [Unreleased]
 
 ### Added
+- **精确调用解析（编译器前端）能力缝 `codeResolve` + TypeScript / Python 适配器**：
+  - seam 定义在 `@deepseek-ai/dsh-code-index`（`CodeResolver` / `ResolvedCall` /
+    `ResolveRequest`），实现为 provider 里的 `codeResolve` 服务，**按语言挂适配器**：
+    TypeScript 走进程内编译器（自定义 `CompilerHost` 只解析工作区模块 + `noLib`，
+    本仓库 114 文件约 2 s；默认配置要 44.8 s），Python 走 `python/worker.py` 子进程
+    （jedi 优先，未装 jedi 时回退 stdlib `ast`，无第三方依赖也能跑）；
+  - 输出是**符号级**调用边（`fromSymbol → toSymbol` + 双方文件 + 行号），精度覆盖
+    别名/默认导入/barrel/重导出/tsconfig 别名，以及 `new`/构造器；
+  - 结果按 `factsVersion` 落盘到 `index/.arch-lens-resolve.json`（`{v,s,data}` 信封，
+    schema 版本 + 单请求去重），未知版本不读不写；适配器缺失/超时/异常一律降级为
+    语法层结果，绝不阻塞学习台；
+  - 调用图链（`prefer='code'`）优先用精确边，无精确边时回落 L1 符号表，再回落
+    import 引用视图。
+  - 运行期注意：provider **不能** value-import seam 的新类（DSH 从源码启动时 tsx 的
+    `paths` 会把 `@deepseek-ai/*` 解析到 harness 旧副本，缺符号会让整行插件装不起来），
+    因此服务本地继承 cordis `Service`，seam 类型仅作 type-only 引用。
 - `scripts/upgrade-dsh.ps1`：**DSH 升级后一键对齐基线**。一条命令完成
   「解析目标版本 → 重抄 vendored typert-protocol → 重写五处清单（dev 固定版本 /
   peer 改 `^<版本>`）→ 同步 typert 生成器补丁与 `pnpm-workspace.yaml` →

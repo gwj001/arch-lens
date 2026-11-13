@@ -1486,6 +1486,25 @@ function followExport(table, file, name, depth, seen) {
 	return followExport(table, target.file, fromName, depth + 1, seen) ?? target;
 }
 /**
+* Workspace-relative source files of one language, derived from the index
+* (declaration files, import sites and re-export files). Used as the input set
+* for precise resolution — a file that declares nothing and imports nothing
+* cannot contain a resolvable call.
+* @param index - workspace code index.
+* @param language - language id (`typescript` / `python`).
+* @returns relative file paths, `/`-separated, unique.
+*/
+function workspaceFilesOf(index, language) {
+	const files = /* @__PURE__ */ new Set();
+	for (const pkg of index.packages) {
+		if (pkg.language !== language) continue;
+		for (const entity of pkg.entities) files.add(normalizePath$1(entity.file));
+		for (const imp of pkg.imports) files.add(normalizePath$1(imp.from));
+		for (const exp of pkg.exports ?? []) files.add(normalizePath$1(exp.file));
+	}
+	return [...files];
+}
+/**
 * Resolve a call edge to the package that owns the callee.
 * @param table - symbol table for the workspace.
 * @param edge - one raw call edge from the index.
@@ -3072,28 +3091,41 @@ const ENTRY_CITES = 2;
 * @param language - role language (label wording).
 * @returns the code-sourced figure, or null when unusable.
 */
-function buildSequenceFromCalls(index, language) {
-	const calls = index.calls;
-	if (calls === void 0 || calls.length === 0) return null;
+function buildSequenceFromCalls(index, language, resolved) {
+	const calls = index.calls ?? [];
+	const precise = resolved !== void 0 && resolved.length > 0 ? resolved : void 0;
+	if (precise === void 0 && calls.length === 0) return null;
 	const table = buildSymbolTable(index);
 	const edges = /* @__PURE__ */ new Map();
-	for (const edge of calls) {
+	const add = (callerPkg, calleePkg, symbol, fromFile) => {
+		if (callerPkg === calleePkg) return;
+		const key = `${callerPkg}\u0000${calleePkg}`;
+		const existing = edges.get(key);
+		if (existing !== void 0) {
+			existing.syms.add(symbol);
+			if (existing.file === void 0) existing.file = fromFile;
+		} else edges.set(key, {
+			to: calleePkg,
+			syms: /* @__PURE__ */ new Set([symbol]),
+			file: fromFile
+		});
+	};
+	if (precise !== void 0) for (const call of precise) {
+		const fromFile = normalizePath$1(call.fromFile);
+		if (isTestFile$1(fromFile)) continue;
+		const callerPkg = packageOfPath(table, fromFile);
+		const calleePkg = packageOfPath(table, normalizePath$1(call.toFile));
+		if (callerPkg === void 0 || calleePkg === void 0) continue;
+		add(callerPkg, calleePkg, call.toSymbol ?? call.toFile, fromFile);
+	}
+	if (edges.size === 0) for (const edge of calls) {
 		const fromFile = normalizePath$1(edge.fromFile);
 		if (isTestFile$1(fromFile)) continue;
 		const callerPkg = packageOfPath(table, fromFile);
 		if (callerPkg === void 0) continue;
 		const calleePkg = resolveCallTarget(table, edge);
 		if (calleePkg === void 0) continue;
-		const key = `${callerPkg}\u0000${calleePkg}`;
-		const existing = edges.get(key);
-		if (existing !== void 0) {
-			existing.syms.add(edge.to);
-			if (existing.file === void 0) existing.file = fromFile;
-		} else edges.set(key, {
-			to: calleePkg,
-			syms: /* @__PURE__ */ new Set([edge.to]),
-			file: fromFile
-		});
+		add(callerPkg, calleePkg, edge.to, fromFile);
 	}
 	if (edges.size === 0) return null;
 	const adjacency = /* @__PURE__ */ new Map();
@@ -3405,9 +3437,10 @@ async function readSequence(fs, root, language, methods = false) {
 async function resolveSequence(ctx, fs, root, sessionId, index, language, sandboxPolicy, prefer = "code", methodLevel = false, force = false) {
 	debug(`[arch-lens] resolveSequence: prefer=${prefer} force=${force} calls=${index.calls?.length ?? 0} packages=${index.packages.length}`);
 	if (prefer === "code") {
-		const fromCalls = buildSequenceFromCalls(index, language);
+		const resolved = await preciseCalls(ctx, fs, root, index, sandboxPolicy);
+		const fromCalls = buildSequenceFromCalls(index, language, resolved);
 		if (fromCalls !== null) {
-			debug(`[arch-lens] resolveSequence: source=code (${fromCalls.messages.length} messages)`);
+			debug(`[arch-lens] resolveSequence: source=code (${fromCalls.messages.length} messages${resolved === void 0 ? "" : ", precise"})`);
 			return fromCalls;
 		}
 		const fromImports = buildSequenceFromImports(index, language);
@@ -3459,6 +3492,40 @@ async function resolveSequence(ctx, fs, root, sessionId, index, language, sandbo
 		messages: generated
 	};
 	return null;
+}
+/**
+* Compiler-resolved call edges for this workspace, or undefined when the
+* `codeResolve` service is absent, has no adapter for the language, or fails.
+* Precision is an enhancement: every failure path degrades to the syntax-level
+* graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
+* @param ctx - host context carrying the optional codeResolve service.
+* @param fs - filesystem service (cache + facts version).
+* @param root - workspace root.
+* @param index - the syntax-level index (package/file inventory).
+* @param sandboxPolicy - session-scoped policy for the resolver cache write.
+* @returns resolved calls, or undefined to keep the syntax-level graph.
+*/
+async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
+	const language = index.language === "typescript" || index.language === "python" ? index.language : void 0;
+	if (language === void 0) return void 0;
+	const resolver = ctx.get("codeResolve");
+	if (resolver === void 0 || !resolver.available(language)) return void 0;
+	try {
+		const factsVersion = await readFactVersion(fs, root);
+		const outcome = await resolver.resolve({
+			root,
+			language,
+			packages: index.packages,
+			files: workspaceFilesOf(index, language),
+			factsVersion,
+			...sandboxPolicy === void 0 ? {} : { sandboxPolicy }
+		});
+		debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === void 0 ? "" : ` notes=${outcome.notes.join("; ")}`}`);
+		return outcome.calls.length === 0 ? void 0 : outcome.calls;
+	} catch (error) {
+		debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);
+		return;
+	}
 }
 //#endregion
 //#region packages/arch-lens-backend/src/concept.ts
