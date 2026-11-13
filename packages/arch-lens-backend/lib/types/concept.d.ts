@@ -16,6 +16,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensConceptNode } from './types.ts';
 /** One concept-tree node (wire type from types.ts). */
@@ -96,6 +97,7 @@ export declare function extractConceptSection(fs: FileSystem, docPath: string, r
  * is the role language; the tree is bounded to keep the request small.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param signal - optional cancellation (⏹ 终止).
  * @param methods - 🔬 方法级: append per-class method names so concept
@@ -107,7 +109,7 @@ export declare function extractConceptSection(fs: FileSystem, docPath: string, r
  *   conclusion; code facts stay authoritative. '' = no claims available.
  * @returns the induced tree (empty on failure).
  */
-export declare function generateFromFlow(ctx: Context, index: CodeIndexResult, language: string, signal?: AbortSignal, methods?: boolean, prior?: readonly ConceptTreeNode[] | null, claims?: string): Promise<ConceptTreeNode[]>;
+export declare function generateFromFlow(ctx: Context, index: CodeIndexResult, sessionId: SessionId | null, language: string, signal?: AbortSignal, methods?: boolean, prior?: readonly ConceptTreeNode[] | null, claims?: string): Promise<ConceptTreeNode[]>;
 /**
  * READ-ONLY concept tree: serve the versioned cache when its facts version
  * matches; null when absent/stale. NEVER generates (no doc extraction, no
@@ -129,6 +131,8 @@ export declare function readConceptTree(fs: FileSystem, root: string, language: 
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the LLM calls of this chain
+ *   to the provider.
  * @param index - code index result (for the flow fallback).
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -137,7 +141,7 @@ export declare function readConceptTree(fs: FileSystem, root: string, language: 
  *   induce from the method-level summary (methods + call edges).
  * @returns the concept tree, or an error result.
  */
-export declare function conceptTree(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, force: boolean, sandboxPolicy?: SandboxExecutionPolicy, methods?: boolean): Promise<ConceptTreeNode[] | {
+export declare function conceptTree(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, force: boolean, sandboxPolicy?: SandboxExecutionPolicy, methods?: boolean): Promise<ConceptTreeNode[] | {
     error: string;
 }>;
 /**

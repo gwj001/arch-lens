@@ -10,10 +10,18 @@
 
 import type { CodeIndexResult, CodeLanguage } from '@deepseek-ai/dsh-code-index'
 
+/** On-disk schema revision. Bump whenever the index payload gains/loses
+ * fields a reader depends on: an older cache then misses and the provider
+ * rebuilds, instead of serving a partial index (e.g. one without the
+ * import-binding / export tables that symbol resolution needs). */
+export const INDEX_SCHEMA = 2
+
 /** The on-disk envelope shape. */
 export interface IndexCacheEnvelope {
   /** Facts version this index was built against (always a positive number). */
   v: number
+  /** Schema revision of the payload (see INDEX_SCHEMA). */
+  s: number
   /** The index payload. */
   data: CodeIndexResult
 }
@@ -28,7 +36,7 @@ export interface IndexCacheEnvelope {
  */
 export function wrapIndexEnvelope(v: number, result: CodeIndexResult): string {
   if (!Number.isFinite(v) || v <= 0) throw new Error(`index cache envelope requires a positive facts version, got ${String(v)}`)
-  const envelope: IndexCacheEnvelope = { v, data: result }
+  const envelope: IndexCacheEnvelope = { v, s: INDEX_SCHEMA, data: result }
   return JSON.stringify(envelope)
 }
 
@@ -52,6 +60,7 @@ export function unwrapIndexEnvelope(
     if (typeof parsed !== 'object' || parsed === null) return null
     const envelope = parsed as Record<string, unknown>
     if (typeof envelope.v !== 'number' || envelope.v !== expectedVersion) return null
+    if (envelope.s !== INDEX_SCHEMA) return null
     const data: unknown = envelope.data
     if (typeof data !== 'object' || data === null) return null
     const index = data as { language?: unknown; packages?: unknown }

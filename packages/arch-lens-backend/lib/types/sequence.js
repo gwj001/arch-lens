@@ -26,6 +26,7 @@ import { DOC_READ_BYTES, HEADING_RE, resolveDocSet } from "./concept.js";
 import { writeStructuredCache } from "./docsgen.js";
 import { ensureAnalysisProfile } from "./analysis.js";
 import { importEdges } from "./mermaid.js";
+import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget } from "./symbols.js";
 /** Cache file base name for the sequence figure (same file as LLM writes). */
 const SEQ_CACHE = '.arch-lens-sequence';
 /** Keep cache file names filesystem-safe (language + method level). */
@@ -80,55 +81,11 @@ export function buildSequenceFromCalls(index, language) {
     const calls = index.calls;
     if (calls === undefined || calls.length === 0)
         return null;
-    // File → package map (declaration files plus import sites).
-    const fileToPkg = new Map();
-    for (const pkg of index.packages) {
-        for (const entity of pkg.entities)
-            fileToPkg.set(norm(entity.file), pkg.id);
-        for (const imp of pkg.imports)
-            fileToPkg.set(norm(imp.from), pkg.id);
-    }
-    // Per-file import index: module specifiers and their imported names.
-    const fileImports = new Map();
-    for (const pkg of index.packages) {
-        for (const imp of pkg.imports) {
-            const list = fileImports.get(norm(imp.from)) ?? [];
-            list.push({ to: imp.to, names: imp.names });
-            fileImports.set(norm(imp.from), list);
-        }
-    }
-    // Module specifier → package id (relative paths resolve to files first).
-    const resolveModule = (spec, fromFile) => {
-        if (spec.startsWith('./') || spec.startsWith('../')) {
-            const dir = fromFile.slice(0, fromFile.lastIndexOf('/') + 1);
-            const candidates = [
-                dir + spec, `${dir}${spec}.ts`, `${dir}${spec}.tsx`, `${dir}${spec}.js`,
-                `${dir}${spec}/index.ts`, `${dir}${spec}/index.tsx`, `${dir}${spec}/index.js`,
-            ];
-            for (const candidate of candidates) {
-                const pkg = fileToPkg.get(norm(candidate));
-                if (pkg !== undefined)
-                    return pkg;
-            }
-            return undefined;
-        }
-        // Package specifier: match the full name, the scope-stripped name, the
-        // last segment, and the dsh- prefix stripped — package ids are directory
-        // short names (`session`) while workspace imports use npm names
-        // (`@deepseek-ai/dsh-session`).
-        const stripped = spec.replace(/^@[^/]+\//, '');
-        const candidates = new Set([
-            spec,
-            stripped,
-            spec.split('/').at(-1) ?? spec,
-            stripped.replace(/^dsh-/, ''),
-        ]);
-        for (const pkg of index.packages) {
-            if (candidates.has(pkg.id))
-                return pkg.id;
-        }
-        return undefined;
-    };
+    // Cross-file symbol resolution: aliased/default imports, barrels and
+    // `export { x } from` chains, and tsconfig path aliases all resolve through
+    // this table (symbols.ts). Without it a bare import-list match drops every
+    // call whose local name differs from the exported name.
+    const table = buildSymbolTable(index);
     // Aggregate edges caller-package → callee-package with the symbols seen and
     // the first caller file (explain evidence). Edges whose CALLER is a test
     // file are dropped: fixture-only calls would inflate the production call
@@ -136,37 +93,25 @@ export function buildSequenceFromCalls(index, language) {
     // tests/edges.spec.ts).
     const edges = new Map();
     for (const edge of calls) {
-        if (isTestFile(norm(edge.fromFile)))
+        const fromFile = normalizePath(edge.fromFile);
+        if (isTestFile(fromFile))
             continue;
-        const callerPkg = fileToPkg.get(norm(edge.fromFile));
+        const callerPkg = packageOfPath(table, fromFile);
         if (callerPkg === undefined)
             continue;
-        const imports = fileImports.get(norm(edge.fromFile)) ?? [];
-        // Match the imported binding: the callee symbol itself for named
-        // imports (`import { foo }` → `foo()`), or the call-target root for
-        // namespace imports (`import * as svc` → `svc.inner.launch()`).
-        const binding = edge.root ?? edge.to;
-        let module;
-        for (const imp of imports) {
-            if (imp.names.includes(binding)) {
-                module = imp.to;
-                break;
-            }
-        }
-        if (module === undefined)
-            continue;
-        const calleePkg = resolveModule(module, norm(edge.fromFile));
-        if (calleePkg === undefined || calleePkg === callerPkg)
+        // resolveCallTarget already returns undefined for same-package calls.
+        const calleePkg = resolveCallTarget(table, edge);
+        if (calleePkg === undefined)
             continue;
         const key = `${callerPkg}\u0000${calleePkg}`;
         const existing = edges.get(key);
         if (existing !== undefined) {
             existing.syms.add(edge.to);
             if (existing.file === undefined)
-                existing.file = norm(edge.fromFile);
+                existing.file = fromFile;
         }
         else {
-            edges.set(key, { to: calleePkg, syms: new Set([edge.to]), file: norm(edge.fromFile) });
+            edges.set(key, { to: calleePkg, syms: new Set([edge.to]), file: fromFile });
         }
     }
     if (edges.size === 0)
@@ -483,6 +428,8 @@ export async function readSequence(fs, root, language, methods = false) {
  * @param ctx - host context (llm services for the fallback stage).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the induction's LLM calls to
+ *   the provider.
  * @param index - code index result (raw call edges for stage 1).
  * @param language - role language.
  * @param sandboxPolicy - session-scoped policy for cache writes.
@@ -494,7 +441,7 @@ export async function readSequence(fs, root, language, methods = false) {
  *   registry's unified force semantic; doc/profile/LLM stages still write).
  * @returns the figure, or null when no stage produced usable data.
  */
-export async function resolveSequence(ctx, fs, root, index, language, sandboxPolicy, prefer = 'code', methodLevel = false, force = false) {
+export async function resolveSequence(ctx, fs, root, sessionId, index, language, sandboxPolicy, prefer = 'code', methodLevel = false, force = false) {
     debug(`[arch-lens] resolveSequence: prefer=${prefer} force=${force} calls=${index.calls?.length ?? 0} packages=${index.packages.length}`);
     if (prefer === 'code') {
         const fromCalls = buildSequenceFromCalls(index, language);
@@ -528,7 +475,7 @@ export async function resolveSequence(ctx, fs, root, index, language, sandboxPol
     // profile's validated coreIds, so the figure cannot cite invented packages.
     // Skipped in method-level mode: the shared profile is entity-level by design.
     if (!methodLevel) {
-        const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy);
+        const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy);
         if (profile.seqMessages !== undefined && profile.seqMessages.length >= MIN_MESSAGES) {
             const idSet = new Set(profile.coreIds);
             const messages = profile.seqMessages.filter(message => idSet.has(message.from) && idSet.has(message.to) && message.from !== message.to && message.label !== '');
@@ -555,7 +502,7 @@ export async function resolveSequence(ctx, fs, root, index, language, sandboxPol
             }
         }
     }
-    const generated = await writeStructuredCache(ctx, fs, root, index, language, 'seq', sandboxPolicy, methodLevel, priorMessages);
+    const generated = await writeStructuredCache(ctx, fs, root, sessionId, index, language, 'seq', sandboxPolicy, methodLevel, priorMessages);
     if (Array.isArray(generated) && generated.length > 0) {
         return { source: 'flow', messages: generated };
     }

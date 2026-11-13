@@ -18,10 +18,7 @@
                               "types":  "./lib/types/index.d.ts",
                               "default":  "./lib/index.js"
                           },
-                    "./invariant":  {
-                                        "types":  "./lib/types/invariant.d.ts",
-                                        "default":  "./lib/invariant.js"
-                                    },
+
                     "./src/*":  "./src/*",
                     "./package.json":  "./package.json"
                 },
@@ -31,16 +28,16 @@
                 },
     "license":  "MIT",
     "peerDependencies":  {
-                             "@deepseek-ai/cordis": "4.0.2"
+                             "@deepseek-ai/cordis": "4.0.6-alpha.2"
                          },
     "devDependencies":  {
-                            "@deepseek-ai/cordis": "4.0.2",
-                            "@deepseek-ai/dsh-invariants": "0.2.0-rc.2",
-                            "@deepseek-ai/dsh-sandbox": "0.2.0-rc.2"
+                            "@deepseek-ai/cordis": "4.0.6-alpha.2",
+
+                            "@deepseek-ai/dsh-sandbox": "0.2.2-alpha.3"
                         },
     "files":  [
                   "lib/index.js",
-                  "lib/invariant.js",
+
                   "lib/types/**/*.d.ts"
               ]
 }

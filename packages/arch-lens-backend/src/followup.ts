@@ -9,6 +9,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
 import { readFactVersion, readVersionedCache, writeVersionedCache } from './fact-cache.ts'
 import { specCacheName, writeFigure } from './figures.ts'
@@ -217,6 +218,9 @@ function cleanMermaid(out: string): string {
  * In-place follow-up redraw for ONE tab figure. Reads the existing figure,
  * asks the LLM to extend/redraw it with the follow-up, overwrites the SAME
  * cache, and returns the new figure (same contract as the tab's RPC).
+ * @param index - code index facts the redraw's summary is built from.
+ * @param sessionId - session whose id identifies the redraw's LLM call to the
+ *   provider.
  * @param request - figure kind, role language, viewpoint (flow), method-level
  *   switch, and the user's follow-up instruction.
  * @param signal - optional cancellation: aborting it stops the LLM stream
@@ -227,6 +231,7 @@ export async function figureFollowUp(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   request: { kind: FollowUpKind; language: string; angle?: FlowAngle; methodLevel?: boolean; followUp: string },
   sandboxPolicy?: SandboxExecutionPolicy,
@@ -238,7 +243,7 @@ export async function figureFollowUp(
   try {
     const summary = indexSummary(index, { fields: { deps: false }, methods })
     const existing = await existingText(fs, root, kind, language, angle, methods)
-    const text = await llmText(ctx, root, followUpPrompt(kind, language, request.followUp, summary, existing), 0.3, undefined, `followup-${kind}`, signal)
+    const text = await llmText(ctx, root, sessionId, followUpPrompt(kind, language, request.followUp, summary, existing), 0.3, undefined, `followup-${kind}`, signal)
     if (text === '') return { error: 'follow-up generation returned empty text' }
     switch (kind) {
       case 'flow': {

@@ -10,6 +10,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { CACHE_DIR } from "./cache-dir.js";
 import { readFactVersion, readVersionedCache } from "./fact-cache.js";
 import { writeFigure } from "./figures.js";
+import { assertStreamChunk } from "./docsgen.js";
 import { normalizeUsage, recordLlmCall } from "./llm-stats.js";
 import { ABORTED_MESSAGE, beginGenerationStage, endGenerationStage, generationSignal, reportGeneration, tailPreview } from "./abort.js";
 /** Cache file base name; the role language is appended (sanitized). */
@@ -79,11 +80,12 @@ export async function readDutySummaries(fs, root, language) {
  * @param ctx - host context carrying llm and agentDefaultModel services.
  * @param fs - the filesystem service.
  * @param root - absolute workspace root.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param graph - scanned graph.
  * @param language - role language for the summaries (default '中文').
  * @returns id → summary map, or an error result.
  */
-export async function summarizeDuties(ctx, fs, root, graph, language, sandboxPolicy) {
+export async function summarizeDuties(ctx, fs, root, sessionId, graph, language, sandboxPolicy) {
     const target = await fs.resolve(cacheName(language), { cwd: root }).catch(() => null);
     let cached = {};
     if (target !== null) {
@@ -143,36 +145,38 @@ export async function summarizeDuties(ctx, fs, root, graph, language, sandboxPol
             // ⚙️ live generation status (same mechanism as llmText).
             beginGenerationStage(signal, 'LLM：duties');
             let textTail = '';
-            for await (const chunk of prepared.stream({
-                provider: cfg.provider,
-                model: cfg.model,
-                ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
-                ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
-                ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
-                ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
-                ...(signal.aborted ? {} : { signal }),
-                messages: [createUserMessage({
-                        content: [{ type: 'text', text: prompt }],
-                        source: { kind: 'user' },
-                    })],
-            })) {
-                if (signal.aborted) {
-                    endGenerationStage(signal);
+            try {
+                for await (const chunk of prepared.stream({
+                    provider: cfg.provider,
+                    model: cfg.model,
+                    ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
+                    ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
+                    ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
+                    ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
+                    ...(sessionId === null ? {} : { sessionId }),
+                    ...(signal.aborted ? {} : { signal }),
+                    messages: [createUserMessage({
+                            content: [{ type: 'text', text: prompt }],
+                            source: { kind: 'user' },
+                        })],
+                })) {
+                    if (signal.aborted)
+                        throw new Error(ABORTED_MESSAGE);
+                    assertStreamChunk(chunk);
+                    if (chunk.type === 'text-delta') {
+                        out += chunk.text;
+                        textTail = tailPreview(textTail, chunk.text);
+                        reportGeneration(signal, out.length, textTail);
+                    }
+                    if (chunk.type === 'usage')
+                        usage = chunk.usage;
+                }
+                if (signal.aborted)
                     throw new Error(ABORTED_MESSAGE);
-                }
-                if (chunk.type === 'text-delta') {
-                    out += chunk.text;
-                    textTail = tailPreview(textTail, chunk.text);
-                    reportGeneration(signal, out.length, textTail);
-                }
-                if (chunk.type === 'usage')
-                    usage = chunk.usage;
             }
-            if (signal.aborted) {
+            finally {
                 endGenerationStage(signal);
-                throw new Error(ABORTED_MESSAGE);
             }
-            endGenerationStage(signal);
             recordLlmCall(root, 'duties', prompt, out, Date.now() - started, normalizeUsage(usage));
             const parsed = extractJson(out);
             if (parsed === null) {

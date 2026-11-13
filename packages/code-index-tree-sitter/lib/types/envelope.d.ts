@@ -8,10 +8,17 @@
  * @module @deepseek-ai/dsh-code-index-tree-sitter/src/envelope
  */
 import type { CodeIndexResult, CodeLanguage } from '@deepseek-ai/dsh-code-index';
+/** On-disk schema revision. Bump whenever the index payload gains/loses
+ * fields a reader depends on: an older cache then misses and the provider
+ * rebuilds, instead of serving a partial index (e.g. one without the
+ * import-binding / export tables that symbol resolution needs). */
+export declare const INDEX_SCHEMA = 2;
 /** The on-disk envelope shape. */
 export interface IndexCacheEnvelope {
     /** Facts version this index was built against (always a positive number). */
     v: number;
+    /** Schema revision of the payload (see INDEX_SCHEMA). */
+    s: number;
     /** The index payload. */
     data: CodeIndexResult;
 }

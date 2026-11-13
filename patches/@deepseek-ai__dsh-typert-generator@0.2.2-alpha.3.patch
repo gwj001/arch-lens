@@ -1,0 +1,23 @@
+--- a/lib/types/analyzer.js
++++ b/lib/types/analyzer.js
+@@ -1871,8 +1871,10 @@
+             const analyzedParts = declarationParts.map((declarationPart) => {
+                 const part = declarationPart;
+                 const partOwner = this.registrationForFile(part.getSourceFile().fileName);
++                // local patch: a merge contribution from a package outside this face
++                // (an npm dependency such as dsh-session) is skipped instead of fatal.
+                 if (partOwner === undefined) {
+-                    this.fail(part, `merged interface ${resolved.name} contains a declaration outside this face`);
++                    return undefined;
+                 }
+                 const typeParameters = this.typeParameters(part.typeParameters);
+                 const heritage = this.heritage(part);
+@@ -1890,7 +1892,7 @@
+                         members: members.map(member => member.id),
+                     },
+                 };
+-            });
++            }).filter(part => part !== undefined);
+             const parameters = this.mergeTypeParameters(analyzedParts.map(part => part.typeParameters), selected, resolved.name);
+             const model = {
+                 ...documentationOf(selected),

@@ -20,6 +20,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensSequenceResult, ArchLensSequenceMessage } from './types.ts';
 /**
@@ -100,6 +101,8 @@ export declare function readSequence(fs: FileSystem, root: string, language: str
  * @param ctx - host context (llm services for the fallback stage).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the induction's LLM calls to
+ *   the provider.
  * @param index - code index result (raw call edges for stage 1).
  * @param language - role language.
  * @param sandboxPolicy - session-scoped policy for cache writes.
@@ -111,5 +114,5 @@ export declare function readSequence(fs: FileSystem, root: string, language: str
  *   registry's unified force semantic; doc/profile/LLM stages still write).
  * @returns the figure, or null when no stage produced usable data.
  */
-export declare function resolveSequence(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, sandboxPolicy?: SandboxExecutionPolicy, prefer?: 'code' | 'flow', methodLevel?: boolean, force?: boolean): Promise<ArchLensSequenceResult | null>;
+export declare function resolveSequence(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, sandboxPolicy?: SandboxExecutionPolicy, prefer?: 'code' | 'flow', methodLevel?: boolean, force?: boolean): Promise<ArchLensSequenceResult | null>;
 //# sourceMappingURL=sequence.d.ts.map

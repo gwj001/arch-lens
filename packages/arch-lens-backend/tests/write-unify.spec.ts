@@ -110,6 +110,7 @@ describe('D5 seq full chain (cache → doc → profile → LLM)', () => {
       ctx: { get: () => undefined } as never,
       fs: fs as never,
       root: '/ws',
+      sessionId: null,
       index: { root: '/ws', language: 'typescript', packages: [] } as never,
       graph: { root: '/ws', groups: [], nodes: [], edges: [] } as never,
       language: '中文',

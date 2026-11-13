@@ -81,6 +81,63 @@ pwsh -NoProfile -File scripts/link-arch-lens.ps1
 
 ---
 
+## upgrade-dsh.ps1 — DSH 升级后一键对齐基线
+
+**什么时候用**：DSH **跨 minor 升级**（如 0.2 → 0.3）之后跑一次。同 minor 内的补丁/
+预发布升级不用管——peer 范围已覆盖整条 minor 线，插件不会被停用。
+判断信号：升级完 DSH 再启动，学习台打不开、报 `typert gateway: archLens/setSession:
+active Service "archLens" is unavailable`——机器人图标还在（前端产物加载成功），但后端
+插件行被 DSH 的兼容性判定 disable 了（启动日志里有一行
+`dsh: disabling profile plugin row "arch-lens-backend-local": Plugin
+@deepseek-ai/dsh-arch-lens-backend@… is incompatible with dsh …`）。
+
+**原因**：DSH 启动时按插件 `package.json` 的 `engines.dsh`（没有则看
+`@deepseek-ai/dsh*` 的 `peerDependencies` 范围）判定兼容性，不覆盖当前 DSH 版本
+就整行停用。所以「升级 DSH」在插件侧 = 把编译期基线与 peer 范围对齐 + 重建产物。
+
+**一键做的事**：
+
+1. 解析目标 DSH 版本（`-DshVersion` > 本地 harness `package.json` > npm dist-tag）；
+2. 从 harness 源码重抄 vendored `packages/typert-protocol/src`（协议随宿主演进；这个包
+   **必须留在本 workspace 内**——typert 生成器只认「face 内」的协议包，换成 npm 依赖会
+   直接构建失败 `publishes Remote artifacts but has no Remote method`）；
+3. 重写五处清单 + vendored 包的 `@deepseek-ai/*` 版本：`devDependencies` 固定到目标
+   版本，`peerDependencies` 的 `@deepseek-ai/dsh*` 改成**整条 minor 线范围**
+   （`>=0.2.0-0 <0.3.0-0` 这种）——DSH 兼容性判定读的就是这条，**0.2.x 内任何补丁/
+   预发布升级都不会再停用插件，连脚本都不用重跑**，跨 minor 才需要重新对齐；
+4. typert 生成器补丁按新版本改名，并同步 `pnpm-workspace.yaml` 的
+   `patchedDependencies` 与 `minimumReleaseAgeExclude`；
+5. `pnpm install` → `typecheck` → `build` → `test` → `peers check` → `check-contract`；
+6. 调 `link-arch-lens.ps1` 重新挂载 profile（幂等）。
+
+**用法**（在 arch-lens 项目根目录执行）：
+
+```cmd
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade-dsh.ps1
+```
+
+```bash
+pwsh -NoProfile -File scripts/upgrade-dsh.ps1
+```
+
+**参数**：
+
+- `-DshVersion <版本>`：目标 DSH 版本，例如 `0.2.2-alpha.3`；缺省自动解析
+  （优先读本地 harness checkout，找不到才问 npm dist-tag）；
+- `-HarnessDir <路径>`：DSH 源码目录；缺省依次 `$env:DSH_HARNESS_DIR`、本仓库同级
+  `..\..\deepseek-harness`。找不到时不重抄 vendored 协议，只改版本号；
+- `-ProfileDir <路径>`：DSH web profile 目录（同 link-arch-lens）；
+- `-SkipInstall` / `-SkipBuild` / `-SkipTests`：跳过对应步骤；
+- `-NoLink`：不重新挂载 profile（只想重建产物时用）。
+
+**生效方式**：脚本结束后**重启 `pnpm dsh web`**——后端插件行在启动时按版本判定装载；
+之后前端产物变更只需浏览器 Ctrl+F5。
+
+**注意**：脚本以**本机已装的 pnpm** 为准；若仓库 `packageManager` 固定版本与本机
+pnpm 不一致（corepack 会直接拒绝执行），脚本会自动加 `--pm-on-fail=ignore` 绕过。
+
+---
+
 ## check-contract.cmd / check-contract.mjs — Remote 契约一致性校验
 
 **什么时候用**：**改动过后端 `@Remote` 方法集（增/删/改名，含值结构变化）之后

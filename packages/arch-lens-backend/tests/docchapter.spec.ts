@@ -17,7 +17,7 @@ vi.mock('../src/docsgen.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/docsgen.ts')>()
   return {
     ...actual,
-    llmText: vi.fn(async (_ctx: unknown, _root: string, prompt: string) => {
+    llmText: vi.fn(async (_ctx: unknown, _root: string, _sessionId: unknown, prompt: string) => {
       llmCalls.push(prompt)
       const next = llmResponses.shift()
       if (next === undefined) throw new Error(`unexpected LLM call: ${prompt.slice(0, 80)}`)
@@ -437,7 +437,7 @@ describe('generateDocChapter (one chapter end to end)', () => {
     const { facts, truth, ids } = args()
     llmResponses = [JSON.stringify({ markdown: '## 依赖\n\n`gateway` 依赖 `auth-core`（见 `packages/auth-core/src/token.ts`）。' })]
     const blocks = '## 图示\n\n```mermaid\nflowchart TD\n  gateway --> auth-core\n```'
-    const outcome = await generateDocChapter({} as never, fs as never, ROOT, 'deps', '中文', facts, truth, FACTS_VERSION, ids, blocks)
+    const outcome = await generateDocChapter({} as never, fs as never, ROOT, null, 'deps', '中文', facts, truth, FACTS_VERSION, ids, blocks)
     expect(outcome.state).toBe('generated')
     expect(outcome.degraded).toBeUndefined()
     expect(outcome.violations).toBe(0)
@@ -463,7 +463,7 @@ describe('generateDocChapter (one chapter end to end)', () => {
     // The chapter is fed ONLY gateway (scoped deps), but the prose keeps a
     // stale reference to the REAL zeta — the DELETE-gone-names contract failed.
     llmResponses = [JSON.stringify({ markdown: '## 依赖\n\n`gateway` 依赖 `auth-core`，边缘包 `zeta` 也参与。' })]
-    const outcome = await generateDocChapter({} as never, fs as never, ROOT, 'deps', '中文', '■ 包清单（1）\n- gateway — 入口网关', truth, FACTS_VERSION, ['gateway'], '', undefined, '', ['core'])
+    const outcome = await generateDocChapter({} as never, fs as never, ROOT, null, 'deps', '中文', '■ 包清单（1）\n- gateway — 入口网关', truth, FACTS_VERSION, ['gateway'], '', undefined, '', ['core'])
     expect(outcome.state).toBe('generated')
     const raw = JSON.parse(await fs.readText(fsTarget(chapterCacheName('deps', '中文')))) as { deps?: string[]; requires?: string[] }
     expect(raw.deps).toEqual(['gateway', 'auth-core', 'zeta'])
@@ -476,7 +476,7 @@ describe('generateDocChapter (one chapter end to end)', () => {
       JSON.stringify({ markdown: '## 依赖\n\n会话交给 `@app/session-store` 持久化。' }),
       JSON.stringify({ markdown: '## 依赖\n\n`gateway` 依赖 `auth-core`。' }),
     ]
-    const outcome = await generateDocChapter({} as never, fs as never, ROOT, 'deps', '中文', facts, truth, FACTS_VERSION, ids)
+    const outcome = await generateDocChapter({} as never, fs as never, ROOT, null, 'deps', '中文', facts, truth, FACTS_VERSION, ids)
     expect(outcome.state).toBe('generated')
     expect(outcome.degraded).toBeUndefined()
     expect(outcome.violations).toBe(1) // first-draft count, repaired afterwards
@@ -490,7 +490,7 @@ describe('generateDocChapter (one chapter end to end)', () => {
     const { facts, truth, ids } = args()
     const bad = JSON.stringify({ markdown: '## 依赖\n\n会话交给 `@app/session-store` 持久化。' })
     llmResponses = [bad, bad]
-    const outcome = await generateDocChapter({} as never, fs as never, ROOT, 'deps', '中文', facts, truth, FACTS_VERSION, ids)
+    const outcome = await generateDocChapter({} as never, fs as never, ROOT, null, 'deps', '中文', facts, truth, FACTS_VERSION, ids)
     expect(outcome.state).toBe('generated')
     expect(outcome.degraded).toBe(true)
     expect(llmCalls).toHaveLength(2)
@@ -502,7 +502,7 @@ describe('generateDocChapter (one chapter end to end)', () => {
   it('a draft without the JSON contract fails the chapter', async () => {
     const { facts, truth, ids } = args()
     llmResponses = ['这一轮模型只回了散文，没有 JSON。']
-    const outcome = await generateDocChapter({} as never, fs as never, ROOT, 'deps', '中文', facts, truth, FACTS_VERSION, ids)
+    const outcome = await generateDocChapter({} as never, fs as never, ROOT, null, 'deps', '中文', facts, truth, FACTS_VERSION, ids)
     expect(outcome.state).toBe('failed')
     expect(outcome.reason).toContain('JSON')
     expect(fs.files.has('docs/architecture-deps.generated.md')).toBe(false)
@@ -512,7 +512,7 @@ describe('generateDocChapter (one chapter end to end)', () => {
     const { facts, truth, ids } = args()
     llmResponses = [JSON.stringify({ markdown: '## 依赖\n\n`gateway` 依赖 `auth-core`。' })]
     const outcome = await generateDocChapter(
-      {} as never, fs as never, ROOT, 'deps', '中文', facts, truth, FACTS_VERSION, ids,
+      {} as never, fs as never, ROOT, null, 'deps', '中文', facts, truth, FACTS_VERSION, ids,
       '', undefined, '## 依赖（旧稿）\n\n旧事实下的正文。',
     )
     expect(outcome.state).toBe('generated')
@@ -539,7 +539,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
 
   it('skips figure-driven chapters (pure consumer) and generates code-fact chapters', async () => {
     llmResponses = [faithful('依赖'), faithful('实体关系'), faithful('包目录职责')]
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     const byKind = new Map(result.outcomes.map(outcome => [outcome.kind, outcome]))
     for (const kind of ['concepts', 'seq', 'flow', 'interaction'] as const) {
       expect(byKind.get(kind)?.state).toBe('skipped')
@@ -560,7 +560,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       { markdown: '## 依赖（旧）', generatedAt: 1 }, FACTS_VERSION,
     )
     llmResponses = [faithful('实体关系'), faithful('包目录职责')]
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     const deps = result.outcomes.find(outcome => outcome.kind === 'deps')
     expect(deps?.state).toBe('skipped')
     expect(deps?.reason).toBe('cache-fresh')
@@ -575,7 +575,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       { markdown: '## 依赖（旧事实稿）', generatedAt: 1 }, FACTS_VERSION - 1,
     )
     llmResponses = [faithful('包目录职责'), faithful('依赖'), faithful('实体关系')]
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     const deps = result.outcomes.find(outcome => outcome.kind === 'deps')
     expect(deps?.state).toBe('generated')
     expect(llmCalls).toHaveLength(3)
@@ -601,7 +601,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       faithful('包目录职责'), faithful('概念层级'), faithful('依赖'), faithful('时序'),
       faithful('流程图'), faithful('实体关系'), faithful('核心交互'),
     ]
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     expect(result.outcomes.every(outcome => outcome.state === 'generated')).toBe(true)
     // Chapters require every cache whose content they consume: their embedded
     // figure(s) plus cascade-context inputs — flow/interaction carry the golden
@@ -624,7 +624,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       FACTS_VERSION, undefined, ['core'],
     )
     llmResponses = [faithful('依赖'), faithful('实体关系')] // only deps/er still need LLM
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     const catalog = result.outcomes.find(outcome => outcome.kind === 'catalog')
     expect(catalog?.state).toBe('generated')
     expect(llmCalls).toHaveLength(2)
@@ -643,7 +643,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       FACTS_VERSION - 1, undefined, ['core'],
     )
     llmResponses = [faithful('依赖'), faithful('实体关系'), faithful('包目录职责')]
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     expect(result.outcomes.find(outcome => outcome.kind === 'catalog')?.state).toBe('generated')
     expect(llmCalls).toHaveLength(3)
   })
@@ -655,7 +655,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       FACTS_VERSION, undefined, ['core'],
     )
     llmResponses = [faithful('依赖'), faithful('实体关系'), faithful('包目录职责')]
-    const result = await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    const result = await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     expect(result.outcomes.find(outcome => outcome.kind === 'catalog')?.state).toBe('generated')
     expect(llmCalls).toHaveLength(3) // the violating explain never shipped
   })
@@ -672,7 +672,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
       FACTS_VERSION, undefined, ['seq'],
     )
     llmResponses = [faithful('依赖'), faithful('实体关系'), faithful('包目录职责')]
-    await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), graphWithZeta, '中文')
+    await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), graphWithZeta, '中文')
     const raw = JSON.parse(await fs.readText(fsTarget(chapterCacheName('seq', '中文')))) as { deps?: string[] }
     expect(raw.deps).toContain('zeta')
     expect(raw.deps).toEqual(['gateway', 'auth-core', 'zeta'])
@@ -684,7 +684,7 @@ describe('generateDocChapters (the serial one-click loop)', () => {
     fs.setFile('index/.arch-lens-sequence-default.json', JSON.stringify({ v: FACTS_VERSION, deps: [], data: { source: 'flow', messages: [{ from: 'gateway', to: 'auth-core', label: '校验' }] } }))
     // Generation order: catalog → deps → seq → er (concepts/flow/interaction skip: no figures).
     llmResponses = [faithful('包目录职责'), faithful('依赖'), faithful('时序'), faithful('实体关系')]
-    await generateDocChapters({} as never, fs as never, ROOT, makeIndex(), makeGraph(), '中文')
+    await generateDocChapters({} as never, fs as never, ROOT, null, makeIndex(), makeGraph(), '中文')
     const seqRaw = await readRawCache(fs as never, fsTarget(chapterCacheName('seq', '中文')))
     expect(seqRaw?.deps).toEqual(['gateway', 'auth-core'])
     // An unrelated package change (not in the seq chapter's deps) re-stamps

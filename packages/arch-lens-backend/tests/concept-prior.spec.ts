@@ -64,7 +64,7 @@ describe('generateFromFlow prior wiring (concept chain tail)', () => {
 
   it('a prior tree is embedded under the shared revision contract', async () => {
     const prior: ConceptTreeNode[] = [{ id: 'flow-0-0', name: '旧核心', desc: '旧事实下的概念', source: 'flow' }]
-    const tree = await generateFromFlow(fakeCtx(), index, '中文', undefined, false, prior)
+    const tree = await generateFromFlow(fakeCtx(), index, null, '中文', undefined, false, prior)
     expect(tree.length).toBe(1)
     expect(tree[0]?.name).toBe('入口')
     expect(prompts).toHaveLength(1)
@@ -76,14 +76,14 @@ describe('generateFromFlow prior wiring (concept chain tail)', () => {
   })
 
   it('no prior → the plain induction prompt (unchanged shape)', async () => {
-    const tree = await generateFromFlow(fakeCtx(), index, '中文', undefined, false, null)
+    const tree = await generateFromFlow(fakeCtx(), index, null, '中文', undefined, false, null)
     expect(tree.length).toBe(1)
     expect(prompts[0]).not.toContain('上一版')
   })
 
   it('claim outlines are injected as 【文档声称】', async () => {
     const claims = '【docs/design.md】\n# 设计备忘\n## 认知序\n'
-    const tree = await generateFromFlow(fakeCtx(), index, '中文', undefined, false, null, claims)
+    const tree = await generateFromFlow(fakeCtx(), index, null, '中文', undefined, false, null, claims)
     expect(tree.length).toBe(1)
     expect(prompts[0]).toContain('【文档声称】')
     expect(prompts[0]).toContain('docs/design.md')
@@ -91,7 +91,7 @@ describe('generateFromFlow prior wiring (concept chain tail)', () => {
   })
 
   it('empty claims → no 文档声称 block', async () => {
-    await generateFromFlow(fakeCtx(), index, '中文', undefined, false, null, '')
+    await generateFromFlow(fakeCtx(), index, null, '中文', undefined, false, null, '')
     expect(prompts[0]).not.toContain('【文档声称】')
   })
 })
@@ -128,7 +128,7 @@ describe('conceptTree claim synthesis (claims → induction)', () => {
       'index/.arch-lens-graph.json': JSON.stringify({ generatedAt: 100 }),
       'docs/design.md': '# 设计备忘\n## 认知序\n### 主干\n',
     })
-    const tree = await conceptTree(fakeCtx(), fs as never, '/ws', index, '中文', false)
+    const tree = await conceptTree(fakeCtx(), fs as never, '/ws', null, index, '中文', false)
     expect(Array.isArray(tree)).toBe(true)
     expect((tree as ConceptTreeNode[])[0]?.name).toBe('入口')
     expect(prompts.length).toBe(1)
@@ -142,7 +142,7 @@ describe('conceptTree claim synthesis (claims → induction)', () => {
       'index/.arch-lens-graph.json': JSON.stringify({ generatedAt: 100 }),
       'docs/design.md': '# 设计备忘\n## 概念层级\n### 运行核心\n#### 调度\n### 入口层\n',
     })
-    const tree = await conceptTree(fakeCtx(), fs as never, '/ws', index, '中文', false)
+    const tree = await conceptTree(fakeCtx(), fs as never, '/ws', null, index, '中文', false)
     expect(Array.isArray(tree)).toBe(true)
     const nodes = tree as ConceptTreeNode[]
     expect(nodes[0]?.source).toBe('doc')

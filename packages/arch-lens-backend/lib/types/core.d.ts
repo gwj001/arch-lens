@@ -11,6 +11,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensCoreGraph } from './types.ts';
 /**
@@ -41,12 +42,14 @@ export declare function readCore(fs: FileSystem, root: string, language: string,
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the LLM calls of this chain
+ *   to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param force - regenerate even when cached.
  * @returns the core selection, or an error result.
  */
-export declare function coreGraph(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, force: boolean, sandboxPolicy?: SandboxExecutionPolicy, methods?: boolean): Promise<ArchLensCoreGraph | {
+export declare function coreGraph(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, force: boolean, sandboxPolicy?: SandboxExecutionPolicy, methods?: boolean): Promise<ArchLensCoreGraph | {
     error: string;
 }>;
 //# sourceMappingURL=core.d.ts.map

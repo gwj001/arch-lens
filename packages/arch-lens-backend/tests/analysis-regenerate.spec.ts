@@ -12,7 +12,7 @@ vi.mock('../src/docsgen.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/docsgen.ts')>()
   return {
     ...actual,
-    llmText: vi.fn(async (_ctx: unknown, _root: string, prompt: string) => {
+    llmText: vi.fn(async (_ctx: unknown, _root: string, _sessionId: unknown, prompt: string) => {
       llmCalls.push(prompt)
       const wants = (needle: string): boolean => prompt.includes(needle)
       if (wants('coreIds') && wants('conceptTree')) {
@@ -106,12 +106,12 @@ describe('regenerateProfileField (per-tab AI generate)', () => {
     const fs = fakeFs()
     const idx = index()
 
-    const base = await ensureAnalysisProfile(ctx, fs, '/ws', idx, '中文')
+    const base = await ensureAnalysisProfile(ctx, fs, '/ws', null, idx, '中文')
     expect(llmCalls.length).toBe(2) // full generation: structure + figures
     expect(base.flow?.event?.title).toBe('主流程-事件')
     expect(base.flow?.pipeline?.title).toBe('主流程-管道')
 
-    const updated = await regenerateProfileField(ctx, fs, '/ws', idx, '中文', 'flow')
+    const updated = await regenerateProfileField(ctx, fs, '/ws', null, idx, '中文', 'flow')
     expect(llmCalls.length).toBe(3) // exactly one more call, flow-only
     expect(updated.flow?.event?.title).toBe('新流程-事件') // field replaced
     expect(updated.flow?.pipeline?.title).toBe('新流程-管道') // BOTH viewpoints in one call
@@ -128,7 +128,7 @@ describe('regenerateProfileField (per-tab AI generate)', () => {
     const fs = fakeFs()
     const idx = index()
 
-    await ensureAnalysisProfile(ctx, fs, '/ws', idx, '中文')
+    await ensureAnalysisProfile(ctx, fs, '/ws', null, idx, '中文')
     expect(llmCalls.length).toBe(2)
     // The full figures prompt requests both angles together…
     expect(llmCalls[1]).toContain('flow.event')
@@ -136,7 +136,7 @@ describe('regenerateProfileField (per-tab AI generate)', () => {
     expect(llmCalls[1]).toContain('事件驱动')
     expect(llmCalls[1]).toContain('数据管道')
 
-    const updated = await regenerateProfileField(ctx, fs, '/ws', idx, '中文', 'flow')
+    const updated = await regenerateProfileField(ctx, fs, '/ws', null, idx, '中文', 'flow')
     expect(llmCalls.length).toBe(3) // one flow-only call regenerates both
     expect(llmCalls[2]).toContain('flow.event')
     expect(llmCalls[2]).toContain('flow.pipeline')
@@ -152,10 +152,10 @@ describe('regenerateProfileField (per-tab AI generate)', () => {
     const fs = fakeFs()
     const idx = index()
 
-    const base = await ensureAnalysisProfile(ctx, fs, '/ws', idx, '中文')
+    const base = await ensureAnalysisProfile(ctx, fs, '/ws', null, idx, '中文')
     expect(base.flow).toBeDefined()
 
-    const updated = await regenerateProfileField(ctx, fs, '/ws', idx, '中文', 'core')
+    const updated = await regenerateProfileField(ctx, fs, '/ws', null, idx, '中文', 'core')
     expect(llmCalls.length).toBe(3) // one core-only structure call
     expect(updated.coreIds).toEqual(['c', 'd', 'e', 'f']) // new selection
     // Old figure endpoints may no longer be core ids — they are cleared.
@@ -170,10 +170,10 @@ describe('regenerateProfileField (per-tab AI generate)', () => {
     const fs = fakeFs()
     const idx = index()
 
-    await ensureAnalysisProfile(ctx, fs, '/ws', idx, '中文')
-    await expect(regenerateProfileField(ctx, fs, '/ws', idx, '中文', 'events')).rejects.toThrow(/events regeneration/)
+    await ensureAnalysisProfile(ctx, fs, '/ws', null, idx, '中文')
+    await expect(regenerateProfileField(ctx, fs, '/ws', null, idx, '中文', 'events')).rejects.toThrow(/events regeneration/)
     // The failed regeneration must not have corrupted the profile.
-    const after = await ensureAnalysisProfile(ctx, fs, '/ws', idx, '中文')
+    const after = await ensureAnalysisProfile(ctx, fs, '/ws', null, idx, '中文')
     expect(after.events?.length).toBe(1)
   })
 })

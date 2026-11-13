@@ -13,6 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { debug } from './log.ts'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readStalePrior, readVersionedCache } from './fact-cache.ts'
@@ -90,7 +91,7 @@ function extractCoreJson(text: string): unknown {
 /** LLM pick: return the ids the model selects from the index summary.
  * `priorIds` (phase 1) seeds revision with the stale selection — validateIds
  * drops anything the new index no longer contains, so anchoring is bounded. */
-async function llmPick(ctx: Context, index: CodeIndexResult, language: string, signal?: AbortSignal, methods = false, priorIds: readonly string[] = []): Promise<string[]> {
+async function llmPick(ctx: Context, index: CodeIndexResult, sessionId: SessionId | null, language: string, signal?: AbortSignal, methods = false, priorIds: readonly string[] = []): Promise<string[]> {
   const priorLine = priorIds.length > 0
     ? `上一版核心包（依据旧事实选出，仅作参照：保留仍成立的、删去摘要中已不存在的、补上新事实需要的）：${priorIds.join('、')}\n`
     : ''
@@ -102,7 +103,7 @@ async function llmPick(ctx: Context, index: CodeIndexResult, language: string, s
     + `严格按以下格式输出，不要输出其他内容：\n`
     + `{"core": ["id1", "id2", ...]}\n\n`
     + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods })}`
-  const out = await llmText(ctx, index.root, prompt, 0.3, undefined, 'core', signal)
+  const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'core', signal)
   return validateIds(index, extractCoreJson(out))
 }
 
@@ -142,6 +143,8 @@ export async function readCore(
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the LLM calls of this chain
+ *   to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -151,6 +154,7 @@ export async function coreGraph(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   language: string,
   force: boolean,
@@ -191,7 +195,7 @@ export async function coreGraph(
   // — consumed BEFORE the chain-own LLM pick, AFTER the cache. Skipped in
   // method-level mode (the shared profile is entity-level by design).
   if (!methods) {
-    const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy)
+    const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy)
     const profileIds = validateIds(index, profile.coreIds)
     if (profileIds.length >= MIN_CORE) {
       debug('[arch-lens] core: shared analysis profile')
@@ -210,7 +214,7 @@ export async function coreGraph(
   }
   let ids: string[] = []
   try {
-    ids = await llmPick(ctx, index, language, generationSignal(root), methods, priorIds)
+    ids = await llmPick(ctx, index, sessionId, language, generationSignal(root), methods, priorIds)
   } catch (error) {
     console.warn(`[arch-lens] core: LLM pick failed: ${error instanceof Error ? error.message : String(error)}`)
   }

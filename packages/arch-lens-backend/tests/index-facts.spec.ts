@@ -29,9 +29,15 @@ function workspace(init: Record<string, string>): FakeFs {
 
 describe('readIndexFacts (version-bound index read)', () => {
   it('serves the envelope written for the CURRENT facts version', async () => {
-    const fs = workspace({ [INDEX]: JSON.stringify({ v: VERSION, data: indexResult }) })
+    const fs = workspace({ [INDEX]: JSON.stringify({ v: VERSION, s: 2, data: indexResult }) })
     const outcome = await readIndexFacts(fs as never, '/ws')
     expect(outcome).toEqual({ index: indexResult })
+  })
+
+  it('rejects a pre-symbol-table cache (matching version, no schema stamp)', async () => {
+    const fs = workspace({ [INDEX]: JSON.stringify({ v: VERSION, data: indexResult }) })
+    const outcome = await readIndexFacts(fs as never, '/ws')
+    expect(outcome).toEqual({ error: '代码索引缓存版本过旧（缺少符号表），请先点击「↻ 重新扫描」' })
   })
 
   it('rejects a legacy unversioned file with the rescan error shape', async () => {
@@ -59,7 +65,7 @@ describe('readIndexFacts (version-bound index read)', () => {
   })
 
   it('rejects an envelope with an empty package list', async () => {
-    const fs = workspace({ [INDEX]: JSON.stringify({ v: VERSION, data: { ...indexResult, packages: [] } }) })
+    const fs = workspace({ [INDEX]: JSON.stringify({ v: VERSION, s: 2, data: { ...indexResult, packages: [] } }) })
     const outcome = await readIndexFacts(fs as never, '/ws')
     expect(outcome).toEqual({ error: '代码索引为空，请先点击「↻ 重新扫描」' })
   })

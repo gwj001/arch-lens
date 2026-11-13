@@ -12,7 +12,9 @@ import type { CodeIndexResult } from './types.ts'
 export type {
   CallEdge,
   CodeEntity,
+  CodeExport,
   CodeImport,
+  CodeImportBinding,
   CodeIndexResult,
   CodeLanguage,
   CodePackage,

@@ -10,7 +10,8 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
-import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
+import type { ReasoningEffortId, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 /** The route's advertised reasoning capability (detached shape, testable). */
 export interface ReasoningCapability {
@@ -90,6 +91,17 @@ export interface IndexSummaryOptions {
  */
 export declare function indexSummary(index: CodeIndexResult, options?: IndexSummaryOptions): string;
 /**
+ * Verify one streamed chunk of a direct provider call: a provider that ends
+ * the stream with an error finish (missing credential, quota, transport,
+ * routing rejection…) must surface as that error, never as a truncated or
+ * empty result the caller mistakes for a model answer. Extracted so every
+ * direct call site (this module's llmText, summarize.ts, progress.ts,
+ * concept.ts) reports provider failures identically.
+ * @param chunk - one chunk of the provider stream.
+ * @throws Error carrying the provider failure message, or `ABORTED_MESSAGE`.
+ */
+export declare function assertStreamChunk(chunk: StreamChunk): void;
+/**
  * One LLM generation call with the standard config contract (shared with
  * flow.ts). The output cap is optional: omitted, the request inherits the
  * adapter's Config-owned default maxTokens instead of a local literal.
@@ -102,13 +114,17 @@ export declare function indexSummary(index: CodeIndexResult, options?: IndexSumm
  * @param root - absolute workspace root the call is attributed to (per-root
  *   ledger; the resolved root of the chain that owns this generation).
  * @param prompt - the full prompt text.
+ * @param sessionId - session whose id identifies this call to the provider.
+ *   Routes that bill or reject per conversation require it (the opencode
+ *   route answers an unidentified request with 400 MissingSessionID), so
+ *   every host-side arch-lens generation passes the desk's target session.
  * @param temperature - sampling temperature.
  * @param maxTokens - optional output cap.
  * @param kind - accounting kind for llm-stats.ts.
  * @param signal - optional cancellation for this call.
  * @returns the model output text.
  */
-export declare function llmText(ctx: Context, root: string, prompt: string, temperature: number, maxTokens?: number, kind?: string, signal?: AbortSignal): Promise<string>;
+export declare function llmText(ctx: Context, root: string, sessionId: SessionId | null, prompt: string, temperature: number, maxTokens?: number, kind?: string, signal?: AbortSignal): Promise<string>;
 /**
  * Build the LLM induction prompt for the main-flow sequence figure: the
  * project-core main flow, entry → core loop → key capabilities → output.
@@ -135,6 +151,7 @@ export declare function seqInductionRules(index: CodeIndexResult, language: stri
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param kind - 'seq' or 'interaction'.
@@ -145,7 +162,7 @@ export declare function seqInductionRules(index: CodeIndexResult, language: stri
  *   non-empty ⇒ the induction revises the draft instead of starting blank.
  * @returns the parsed structured data, or an error.
  */
-export declare function writeStructuredCache(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, kind: 'seq' | 'interaction', sandboxPolicy?: SandboxExecutionPolicy, methodLevel?: boolean, prior?: unknown[] | null): Promise<unknown[] | {
+export declare function writeStructuredCache(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, kind: 'seq' | 'interaction', sandboxPolicy?: SandboxExecutionPolicy, methodLevel?: boolean, prior?: unknown[] | null): Promise<unknown[] | {
     error: string;
 }>;
 /**

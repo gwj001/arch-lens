@@ -139,7 +139,7 @@ describe('writeStructuredCache prior wiring', () => {
   it('a prior draft is embedded before the induction prompt', async () => {
     fs.setFile('index/.arch-lens-graph.json', JSON.stringify({ root: ROOT, generatedAt: VERSION }))
     const prior = [{ from: 'gateway', to: 'old-pkg', label: '旧步骤' }]
-    const out = await writeStructuredCache(fakeCtx(), fs as never, ROOT, index, '中文', 'seq', undefined, false, prior)
+    const out = await writeStructuredCache(fakeCtx(), fs as never, ROOT, null, index, '中文', 'seq', undefined, false, prior)
     expect(Array.isArray(out)).toBe(true)
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain(priorRevisionPreamble('中文'))
@@ -151,7 +151,7 @@ describe('writeStructuredCache prior wiring', () => {
 
   it('no prior → the plain induction prompt (unchanged shape)', async () => {
     fs.setFile('index/.arch-lens-graph.json', JSON.stringify({ root: ROOT, generatedAt: VERSION }))
-    await writeStructuredCache(fakeCtx(), fs as never, ROOT, index, '中文', 'seq', undefined, false, null)
+    await writeStructuredCache(fakeCtx(), fs as never, ROOT, null, index, '中文', 'seq', undefined, false, null)
     expect(prompts[0]).not.toContain('上一版')
     expect(prompts[0]).toContain('你是代码时序分析师')
   })

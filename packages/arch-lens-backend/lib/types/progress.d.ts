@@ -14,6 +14,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import { parseNotes } from './notes.ts';
 import type { ArchLensGraph, ArchLensProgressResult } from './types.ts';
 /**
@@ -24,13 +25,14 @@ import type { ArchLensGraph, ArchLensProgressResult } from './types.ts';
  * @param ctx - host context carrying llm and agentDefaultModel services.
  * @param fs - the filesystem service.
  * @param root - absolute workspace root.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param graph - scanned graph.
  * @param notesFile - note file name.
  * @param language - role language for the summary (default '中文').
  * @param force - regenerate even when a cached summary exists.
  * @returns the progress result, or an error result.
  */
-export declare function summarizeProgress(ctx: Context, fs: FileSystem, root: string, graph: ArchLensGraph, notesFile: string, language: string, force: boolean, sandboxPolicy?: SandboxExecutionPolicy): Promise<ArchLensProgressResult | {
+export declare function summarizeProgress(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, graph: ArchLensGraph, notesFile: string, language: string, force: boolean, sandboxPolicy?: SandboxExecutionPolicy): Promise<ArchLensProgressResult | {
     error: string;
 }>;
 /** [已退役] Parse-only export so the Remote method can report asked/unasked without LLM. */

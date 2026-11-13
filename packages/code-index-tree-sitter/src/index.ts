@@ -8,7 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { CodeIndex } from '@deepseek-ai/dsh-code-index'
 import type { CodeIndexResult, CodeLanguage, CodePackage } from '@deepseek-ai/dsh-code-index'
-import type { CallEdge, CodeEntity, CodeImport } from '@deepseek-ai/dsh-code-index'
+import type { CallEdge, CodeEntity, CodeExport, CodeImport } from '@deepseek-ai/dsh-code-index'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import {
@@ -22,6 +22,7 @@ import {
 import { extractJava } from './java-adapter.ts'
 import { extractPython } from './python-adapter.ts'
 import { extractTs } from './ts-adapter.ts'
+import { readTsconfigAliases } from './tsconfig.ts'
 import { unwrapIndexEnvelope, wrapIndexEnvelope } from './envelope.ts'
 
 /** Disk cache file under the shared workspace cache directory (`index/`,
@@ -45,12 +46,12 @@ export function apply(ctx: Context): void {
   new CodeIndexTreeSitter(ctx, fs)
 }
 
-/** Extract one source file into imports, entities, and calls by language. */
+/** Extract one source file into imports, entities, calls, and exports by language. */
 function extractFile(
   rel: string,
   source: string,
   language: Exclude<CodeLanguage, 'unknown'>,
-): { imports: CodeImport[]; entities: CodeEntity[]; calls?: CallEdge[] } {
+): { imports: CodeImport[]; entities: CodeEntity[]; calls?: CallEdge[]; exports?: CodeExport[] } {
   switch (language) {
     case 'typescript':
       return extractTs(rel, source)
@@ -143,7 +144,15 @@ class CodeIndexTreeSitter extends CodeIndex {
     const results = await mapLimit(packageRoots, CONCURRENCY, pkgDir => this.indexPackage(root, pkgDir, language))
     const packages = results.filter((pkg): pkg is CodePackage => pkg !== undefined)
     const calls = packages.flatMap(pkg => pkg.calls ?? [])
-    const result: CodeIndexResult = { root, language, packages, ...(calls.length > 0 ? { calls } : {}) }
+    // Path aliases are workspace-level (root tsconfig), not per package.
+    const aliases = language === 'typescript' ? await readTsconfigAliases(this.fs, root) : undefined
+    const result: CodeIndexResult = {
+      root,
+      language,
+      packages,
+      ...(calls.length > 0 ? { calls } : {}),
+      ...(aliases === undefined ? {} : { pathAliases: aliases.paths, baseUrl: aliases.baseUrl }),
+    }
     if (cacheFile !== null && factsVersion !== 0) {
       try {
         await this.fs.writeText(cacheFile, wrapIndexEnvelope(factsVersion, result), undefined, undefined, sandboxPolicy)
@@ -193,6 +202,7 @@ class CodeIndexTreeSitter extends CodeIndex {
     const entities: CodePackage['entities'] = []
     const imports: CodePackage['imports'] = []
     const calls: CodePackage['calls'] = []
+    const exports: CodeExport[] = []
     const entryFiles: string[] = []
     for (const file of files) {
       const rel = relPath(root, file.displayPath)
@@ -202,6 +212,7 @@ class CodeIndexTreeSitter extends CodeIndex {
       entities.push(...extracted.entities)
       imports.push(...extracted.imports)
       calls.push(...(extracted.calls ?? []))
+      exports.push(...(extracted.exports ?? []))
       if (isEntryFile(rel, language)) entryFiles.push(rel)
     }
     return {
@@ -213,6 +224,7 @@ class CodeIndexTreeSitter extends CodeIndex {
       imports,
       entryFiles,
       ...(calls.length > 0 ? { calls } : {}),
+      ...(exports.length > 0 ? { exports } : {}),
     }
   }
 }

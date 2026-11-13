@@ -12,6 +12,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensGraph } from './types.ts';
 /** Entity-level figure ids (wire-stable step labels of generateAll). */
@@ -21,6 +22,10 @@ export interface FigureEnv {
     ctx: Context;
     fs: FileSystem;
     root: string;
+    /** Session whose id identifies this figure's LLM calls to the provider
+     * (null when no session is bound yet — a route that bills or rejects per
+     * conversation then refuses the call). */
+    sessionId: SessionId | null;
     /** Code index facts (every chain except duties). */
     index: CodeIndexResult;
     /** Scanned graph facts (duties). */

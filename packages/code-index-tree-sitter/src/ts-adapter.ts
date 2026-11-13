@@ -5,7 +5,7 @@
  */
 
 import { parse, type TsNode } from './parser.ts'
-import type { CallEdge, CodeEntity, CodeImport } from '@deepseek-ai/dsh-code-index'
+import type { CallEdge, CodeEntity, CodeExport, CodeImport, CodeImportBinding } from '@deepseek-ai/dsh-code-index'
 
 /** Recursively collect nodes of one type. */
 function collect(node: TsNode, type: string, out: TsNode[] = []): TsNode[] {
@@ -50,7 +50,7 @@ function decoratorsOf(node: TsNode): string[] {
   return decorators
 }
 
-/** Extract imports from one source file. */
+/** Extract imports from one source file, including local-name → exported-name bindings. */
 function importsOf(relPath: string, statements: TsNode[]): CodeImport[] {
   const imports: CodeImport[] = []
   for (const statement of statements) {
@@ -60,26 +60,112 @@ function importsOf(relPath: string, statements: TsNode[]): CodeImport[] {
     if (to === '') continue
     const typeOnly = statement.text.startsWith('import type')
     const names: string[] = []
+    const bindings: CodeImportBinding[] = []
     const clause = childOf(statement, 'import_clause')
     if (clause !== undefined) {
-      for (const spec of childrenOf(clause, 'import_specifier')) {
-        const name = childOf(spec, 'identifier') ?? childOf(spec, 'type_identifier')
-        if (name !== undefined) names.push(name.text)
-      }
-      for (const ns of childrenOf(clause, 'namespace_import')) {
-        const alias = childOf(ns, 'identifier')
-        if (alias !== undefined) names.push(alias.text)
-      }
-      for (const ns of childrenOf(clause, 'named_imports')) {
-        for (const spec of childrenOf(ns, 'import_specifier')) {
-          const name = childOf(spec, 'identifier') ?? childOf(spec, 'type_identifier')
-          if (name !== undefined) names.push(name.text)
+      for (const child of clause.children) {
+        if (child.type === 'identifier') {
+          // Default import: `import Foo from './m'`.
+          names.push(child.text)
+          bindings.push({ local: child.text, imported: 'default' })
+        } else if (child.type === 'namespace_import') {
+          const alias = childOf(child, 'identifier')
+          if (alias !== undefined) {
+            names.push(alias.text)
+            bindings.push({ local: alias.text, imported: '*' })
+          }
+        } else if (child.type === 'named_imports') {
+          for (const spec of childrenOf(child, 'import_specifier')) {
+            const identifiers = childrenOf(spec, 'identifier')
+            const name = identifiers[0] ?? childOf(spec, 'type_identifier')
+            if (name === undefined) continue
+            names.push(name.text)
+            // `{ foo as bar }` binds the local name `bar` to the exported `foo`.
+            const alias = identifiers[1]
+            bindings.push({ local: alias?.text ?? name.text, imported: name.text })
+          }
         }
       }
     }
-    imports.push({ from: relPath, to, names, ...(typeOnly ? { typeOnly: true } : {}) })
+    imports.push({
+      from: relPath,
+      to,
+      names,
+      ...(typeOnly ? { typeOnly: true } : {}),
+      ...(bindings.length > 0 ? { bindings } : {}),
+    })
   }
   return imports
+}
+
+/** Names a declaration node contributes to the module's exports. */
+function declaredNames(node: TsNode): string[] {
+  if (node.type === 'lexical_declaration') {
+    const names: string[] = []
+    for (const declarator of childrenOf(node, 'variable_declarator')) {
+      const name = childOf(declarator, 'identifier')
+      if (name !== undefined) names.push(name.text)
+    }
+    return names
+  }
+  const name = nameOf(node)
+  return name === '' ? [] : [name]
+}
+
+/**
+ * Extract the module's export table: local declarations plus every re-export
+ * form (`export { x } from`, `export * from`, `export * as ns from`), so a
+ * caller can follow a barrel file to the declaration that actually owns the
+ * symbol. `export default` is recorded as the name 'default'.
+ * @param relPath - file path relative to the workspace root.
+ * @param statements - every `export_statement` in the file.
+ * @returns one entry per exported name.
+ */
+function exportsOf(relPath: string, statements: TsNode[]): CodeExport[] {
+  const exports: CodeExport[] = []
+  for (const statement of statements) {
+    const moduleNode = childOf(statement, 'string')
+    const module = moduleNode === undefined ? undefined : moduleNode.text.slice(1, -1)
+    const clause = childOf(statement, 'export_clause')
+    const namespaceExport = childOf(statement, 'namespace_export')
+    const star = statement.children.some(child => child.type === '*')
+    const isDefault = statement.children.some(child => child.type === 'default')
+    if (clause !== undefined) {
+      for (const spec of childrenOf(clause, 'export_specifier')) {
+        const identifiers = childrenOf(spec, 'identifier')
+        const nameNode = identifiers[0] ?? childOf(spec, 'type_identifier')
+        if (nameNode === undefined) continue
+        const entry: CodeExport = { file: relPath, name: identifiers[1]?.text ?? nameNode.text }
+        if (module !== undefined) {
+          entry.fromModule = module
+          entry.fromName = nameNode.text
+        }
+        exports.push(entry)
+      }
+      continue
+    }
+    if (namespaceExport !== undefined) {
+      const alias = childOf(namespaceExport, 'identifier')
+      if (alias !== undefined && module !== undefined) {
+        exports.push({ file: relPath, name: alias.text, fromModule: module, fromName: '*' })
+      }
+      continue
+    }
+    if (star && module !== undefined) {
+      exports.push({ file: relPath, name: '*', fromModule: module, fromName: '*' })
+      continue
+    }
+    if (isDefault) {
+      exports.push({ file: relPath, name: 'default' })
+      continue
+    }
+    // Local declaration export: `export function f`, `export const x`, ...
+    for (const child of statement.children) {
+      if (child.type === 'export' || child.type === 'default' || child.type === 'type') continue
+      for (const name of declaredNames(child)) exports.push({ file: relPath, name })
+    }
+  }
+  return exports
 }
 
 /** Extract entities (with class-body composition) from one source file. */
@@ -140,14 +226,14 @@ function entitiesOf(relPath: string, declarations: TsNode[]): CodeEntity[] {
 }
 
 /**
- * Extract imports, entities, and call edges from a TypeScript source file.
- * One parse serves all three extractions (a second parse per file roughly
- * doubles full-workspace re-index time on large repos).
+ * Extract imports, entities, call edges, and the export table from a
+ * TypeScript source file. One parse serves all four extractions (a second
+ * parse per file roughly doubles full-workspace re-index time on large repos).
  * @param relPath - file path relative to the workspace root.
  * @param source - source text.
- * @returns imports, entities, and raw call edges.
+ * @returns imports, entities, raw call edges, and exports.
  */
-export function extractTs(relPath: string, source: string): { imports: CodeImport[]; entities: CodeEntity[]; calls: CallEdge[] } {
+export function extractTs(relPath: string, source: string): { imports: CodeImport[]; entities: CodeEntity[]; calls: CallEdge[]; exports: CodeExport[] } {
   const tree = parse('typescript', source)
   const root = tree.rootNode
   return {
@@ -159,6 +245,7 @@ export function extractTs(relPath: string, source: string): { imports: CodeImpor
       .concat(collect(root, 'type_alias_declaration'))
       .concat(collect(root, 'function_declaration'))),
     calls: callsOf(relPath, root),
+    exports: exportsOf(relPath, collect(root, 'export_statement')),
   }
 }
 

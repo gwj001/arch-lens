@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 vi.mock('@deepseek-ai/dsh-llm', () => ({ createUserMessage: () => ({}) }))
 import type { Context } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { llmText, lowestReasoningEffort } from '../src/docsgen.ts'
 import type { ReasoningCapability } from '../src/docsgen.ts'
 import { llmStatsSnapshot, clearLlmStats } from '../src/llm-stats.ts'
@@ -14,7 +15,16 @@ import { beginGenerationStage, currentGenerationStatus, endGenerationStage, gene
 /** The workspace root every llmText call is attributed to (per-root ledger). */
 const ROOT = '/ws/llmtext'
 
-function fakeCtx(emitUsage: boolean): Context {
+/** The session every llmText call is routed under (provider line identity). */
+const SESSION = SessionId('session-llmtext')
+
+/** Provider-stream options captured by one fake llm service. */
+interface StreamCapture {
+  /** The dispatched options of the last stream call. */
+  options?: Record<string, unknown>
+}
+
+function fakeCtx(emitUsage: boolean, capture?: StreamCapture): Context {
   return {
     get: (name: string) => {
       if (name === 'agentDefaultModel') {
@@ -24,7 +34,8 @@ function fakeCtx(emitUsage: boolean): Context {
         return {
           prepareCall: async () => ({
             config: { provider: 'p', model: 'm' },
-            stream: async function* () {
+            stream: async function* (options: Record<string, unknown>) {
+              if (capture !== undefined) capture.options = options
               if (emitUsage) {
                 yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 40, cacheReadTokens: 20, reasoningTokens: 10 } }
               }
@@ -106,14 +117,14 @@ describe('llmText effort proposal wiring', () => {
 
   it('docs kind proposes the cheapest advertised effort', async () => {
     const capture: { config?: Record<string, unknown>; probed?: boolean } = {}
-    await llmText(probingCtx({ efforts: [{ id: 'high', name: 'High' }, { id: 'low', name: 'Low' }] }, capture), ROOT, 'prompt', 0.2, undefined, 'docs')
+    await llmText(probingCtx({ efforts: [{ id: 'high', name: 'High' }, { id: 'low', name: 'Low' }] }, capture), ROOT, SESSION, 'prompt', 0.2, undefined, 'docs')
     expect(capture.probed).toBe(true)
     expect(capture.config?.reasoningEffort).toBe('low')
   })
 
   it('non-bounded kinds never probe and keep the adapter default', async () => {
     const capture: { config?: Record<string, unknown>; probed?: boolean } = {}
-    await llmText(probingCtx({ efforts: [{ id: 'low', name: 'Low' }] }, capture), ROOT, 'prompt', 0.2, undefined, 'flow')
+    await llmText(probingCtx({ efforts: [{ id: 'low', name: 'Low' }] }, capture), ROOT, SESSION, 'prompt', 0.2, undefined, 'flow')
     expect(capture.probed).toBeUndefined()
     expect(capture.config?.reasoningEffort).toBeUndefined()
   })
@@ -139,13 +150,19 @@ describe('llmText effort proposal wiring', () => {
         return undefined
       },
     } as unknown as Context
-    await expect(llmText(ctx, ROOT, 'prompt', 0.2, undefined, 'docs')).resolves.toBe('ok')
+    await expect(llmText(ctx, ROOT, SESSION, 'prompt', 0.2, undefined, 'docs')).resolves.toBe('ok')
   })
 })
 
 describe('llmText usage capture', () => {
+  it('routes the call under the session id (opencode line identity)', async () => {
+    const capture: StreamCapture = {}
+    await llmText(fakeCtx(false, capture), ROOT, SESSION, 'prompt', 0.3, undefined, 'session-kind')
+    expect(capture.options?.sessionId).toBe(SESSION)
+  })
+
   it('records the provider usage chunk as real tokens', async () => {
-    const out = await llmText(fakeCtx(true), ROOT, 'prompt', 0.3, undefined, 'test-kind')
+    const out = await llmText(fakeCtx(true), ROOT, SESSION, 'prompt', 0.3, undefined, 'test-kind')
     expect(out).toBe('你好')
     const snapshot = llmStatsSnapshot(ROOT)
     expect(snapshot.records[0]!.kind).toBe('test-kind')
@@ -162,7 +179,7 @@ describe('llmText usage capture', () => {
   })
 
   it('falls back to the estimate when no usage chunk arrives', async () => {
-    await llmText(fakeCtx(false), ROOT, 'prompt', 0.3, undefined, 'no-usage')
+    await llmText(fakeCtx(false), ROOT, SESSION, 'prompt', 0.3, undefined, 'no-usage')
     const snapshot = llmStatsSnapshot(ROOT)
     expect(snapshot.records[0]!.usage).toBeUndefined()
     expect(snapshot.totalUsageInTokens).toBe(0)
@@ -175,7 +192,7 @@ describe('llmText usage capture', () => {
     // An already-aborted signal must stop the call immediately: the stream
     // yields one chunk, the abort check throws before the loop continues,
     // and nothing is recorded as a completed call.
-    await expect(llmText(fakeCtx(false), ROOT, 'prompt', 0.3, undefined, 'aborted-kind', controller.signal))
+    await expect(llmText(fakeCtx(false), ROOT, SESSION, 'prompt', 0.3, undefined, 'aborted-kind', controller.signal))
       .rejects.toThrow('generation aborted')
     const snapshot = llmStatsSnapshot(ROOT)
     expect(snapshot.records.find(record => record.kind === 'aborted-kind')).toBeUndefined()
@@ -205,7 +222,7 @@ describe('llmText usage capture', () => {
         return undefined
       },
     } as unknown as Context
-    const pending = llmText(ctx, ROOT, 'prompt', 0.3, undefined, 'mid-abort', controller.signal)
+    const pending = llmText(ctx, ROOT, SESSION, 'prompt', 0.3, undefined, 'mid-abort', controller.signal)
     // Let the first chunk through, then abort before the next one arrives.
     await new Promise(resolve => setTimeout(resolve, 10))
     controller.abort()
@@ -217,7 +234,7 @@ describe('llmText usage capture', () => {
 
   it('reports the live generation status while streaming (⚙️ 生成过程)', async () => {
     const signal = generationSignal('/ws')
-    await llmText(fakeCtx(false), '/ws', 'prompt', 0.3, undefined, 'status-kind', signal)
+    await llmText(fakeCtx(false), '/ws', SESSION, 'prompt', 0.3, undefined, 'status-kind', signal)
     const status = currentGenerationStatus('/ws')
     expect(status).not.toBeNull()
     expect(status!.stage).toBe('LLM：status-kind')

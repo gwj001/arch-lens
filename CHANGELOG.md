@@ -7,6 +7,41 @@
 > 精简前的逐条完整记录（含测试明细与实现细节）已固化在 git 历史——全文最后一版见
 > commit `0b10706` 的 `CHANGELOG.md`（`git show 0b10706:CHANGELOG.md`）。
 
+## [Unreleased]
+
+### Added
+- `scripts/upgrade-dsh.ps1`：**DSH 升级后一键对齐基线**。一条命令完成
+  「解析目标版本 → 重抄 vendored typert-protocol → 重写五处清单（dev 固定版本 /
+  peer 改 `^<版本>`）→ 同步 typert 生成器补丁与 `pnpm-workspace.yaml` →
+  install / typecheck / build / test / peers check / check-contract → 重新挂载
+  profile」；用法见 [scripts/scripts.md](scripts/scripts.md)。
+- **代码索引的符号表层（轻量 binder，纯语法、零新依赖）**：tree-sitter 侧新增
+  `CodeImport.bindings`（默认导入 / 别名 / 命名空间）与 `CodePackage.exports`
+  （本地导出 + `export { x } from` / `export *` / `export * as ns` 全部重导出形式），
+  索引结果新增 tsconfig `paths` 别名；backend 侧新增 `symbols.ts` 统一解析
+  「本地名 → 模块 → 文件 → 重导出链 → 包」。**调用链路与依赖图都改走这一层**，
+  修复了此前会断链的四类常见写法：
+  - `import { launch as go }` 后调 `go()`（别名导入，旧实现按原名匹配，必断）；
+  - `import Foo from './x'` 后调 `Foo()`（默认导入，旧实现压根没抽）；
+  - barrel 文件 `export { x } from './impl'` / `export * from`（旧实现只到模块，不追链）；
+  - `import { x } from '@/lib/x'`（tsconfig paths 别名，旧实现当外部包丢弃）。
+
+### Changed
+- **编译期基线迁移到 DSH 0.2.2-alpha.3**（cordis `4.0.6-alpha.2`、schemastery
+  `3.18.6-alpha.2`）；`peerDependencies` 的 `@deepseek-ai/dsh-llm` 改为**整条 minor 线
+  范围** `>=0.2.0-0 <0.3.0-0`——DSH 启动的兼容性判定读这条，所以 **0.2.x 内任何补丁/
+  预发布升级都不会再停用插件，也不用改仓库**；只有跨 minor（0.3）才需要重新对齐。
+- **索引磁盘缓存加 schema 版本**（信封 `{ v, s, data }`，当前 `s=2`）：旧缓存（无 `s`）
+  一律视为 miss 并自动重建，避免升级后仍读到没有符号表字段的旧索引。
+- vendored `dsh-typert-protocol` 重抄自 harness `0.2.2-alpha.3`（resource 声明改为
+  `field | resolve` 二选一，新增 `TypertResourceResolveInput`）。
+
+### Fixed
+- 升级 DSH 到 `0.2.2-alpha.3` 后学习台打不开、报
+  `typert gateway: archLens/setSession: active Service "archLens" is unavailable`：
+  后端插件行因 peer 版本不覆盖新宿主，在 profile 启动时被 DSH 停用
+  （启动日志：`disabling profile plugin row "arch-lens-backend-local"`）。
+
 ## [0.1.0] - 2026-09-07
 
 ### Added

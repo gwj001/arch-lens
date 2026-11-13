@@ -21,6 +21,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readStalePrior, readVersionedCache, writeVersionedCache } from './fact-cache.ts'
@@ -714,6 +715,8 @@ function renderLandedDoc(
  * hallucination gate (one repair round) → envelope cache + landed file.
  * Faithful prose is the only prose that gets cached; a still-violating draft
  * lands with a warning but is NOT cached (the next round retries it).
+ * @param sessionId - session whose id identifies the chapter's LLM calls to
+ *   the provider.
  * @param priorMarkdown - phase 1 prior draft: a STALE chapter's markdown to
  *   revise instead of writing from scratch ('' = blank generation).
  * @param requires - phase 2 spine deps: figure-cache kinds this chapter
@@ -724,6 +727,7 @@ export async function generateDocChapter(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   kind: DocKind,
   language: string,
   facts: string,
@@ -741,14 +745,14 @@ export async function generateDocChapter(
   const prompt = priorMarkdown === ''
     ? chapterPrompt(kind, language, facts)
     : chapterRevisePrompt(kind, language, facts, priorMarkdown)
-  let markdown = extractChapterMarkdown(await llmText(ctx, root, prompt, CHAPTER_TEMPERATURE, undefined, 'docs', signal))
+  let markdown = extractChapterMarkdown(await llmText(ctx, root, sessionId, prompt, CHAPTER_TEMPERATURE, undefined, 'docs', signal))
   if (markdown === null) return { ...base, reason: '模型输出未包含 {"markdown": …} JSON' }
 
   let violations = checkDocProse(markdown, truth)
   const firstDraftViolations = violations.length
   if (violations.length > 0) {
     // ONE targeted repair round: fix references only, semantics untouched.
-    const repaired = extractChapterMarkdown(await llmText(ctx, root, chapterRepairPrompt(language, violations, markdown), CHAPTER_TEMPERATURE, undefined, 'docs', signal))
+    const repaired = extractChapterMarkdown(await llmText(ctx, root, sessionId, chapterRepairPrompt(language, violations, markdown), CHAPTER_TEMPERATURE, undefined, 'docs', signal))
     if (repaired !== null) {
       const recheck = checkDocProse(repaired, truth)
       if (recheck.length < violations.length) {
@@ -792,6 +796,8 @@ export async function generateDocChapter(
  * @param ctx - host context (llm services).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies every chapter's LLM calls to
+ *   the provider.
  * @param index - code index facts.
  * @param graph - scanned graph facts.
  * @param language - role language.
@@ -802,6 +808,7 @@ export async function generateDocChapters(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   graph: ArchLensGraph,
   language: string,
@@ -870,7 +877,7 @@ export async function generateDocChapters(
         const stale = await readStalePrior<DocChapterCache>(fs, priorTarget, factsVersion)
         if (stale !== null && typeof stale.markdown === 'string' && stale.markdown !== '') priorMarkdown = stale.markdown
       }
-      const outcome = await generateDocChapter(ctx, fs, root, kind, language, facts, truth, factsVersion, chapterDeps, chapterFigureBlocks(kind, figureCache, graph, language), sandboxPolicy, priorMarkdown, CHAPTER_REQUIRES[kind])
+      const outcome = await generateDocChapter(ctx, fs, root, sessionId, kind, language, facts, truth, factsVersion, chapterDeps, chapterFigureBlocks(kind, figureCache, graph, language), sandboxPolicy, priorMarkdown, CHAPTER_REQUIRES[kind])
       outcomes.push(outcome)
       console.log(`[arch-lens] docchapter ${kind}: ${outcome.state}${outcome.degraded === true ? ' (degraded)' : ''}${outcome.violations === undefined || outcome.violations === 0 ? '' : ` (first-draft violations: ${outcome.violations})`}`)
     } catch (error) {

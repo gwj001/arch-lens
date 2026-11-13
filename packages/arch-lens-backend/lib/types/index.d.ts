@@ -390,6 +390,20 @@ export declare class ArchLensService extends TypertRemoteService {
      */
     private sessionPolicy;
     /**
+     * The target session's id for host-side LLM calls, branded for
+     * `GenerateOptions.sessionId`.
+     *
+     * These generations run OUTSIDE the agent turn (the panel calls them over
+     * RPC), so no loop stamps the session on the request and each chain must
+     * pass this value down explicitly. A route that identifies callers per
+     * conversation requires it: opencode answers an unidentified request with
+     * 400 MissingSessionID ("cannot be routed efficiently"), which failed the
+     * whole 全量重建 pass. Null (no session bound yet) omits the field, and the
+     * route reports its own refusal.
+     * @returns the branded target session id, or null when none is bound.
+     */
+    private lineSessionId;
+    /**
      * Pre-flight write check for the LLM-generating write paths (generateAll,
      * AI 生成, 追问重画, 文档, rescan rebuild): when the session sandbox is
      * read-only every cache write would be denied — refusing BEFORE the (often

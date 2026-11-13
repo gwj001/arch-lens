@@ -88,6 +88,9 @@ export async function writeVersionedCache<T>(
  * by selective invalidation to inspect a cache's dependency packages. */
 export interface RawVersionedCache {
   v: number
+  /** Payload schema revision (the code-index envelope's `s`). Absent on caches
+   * written before the field existed, and on every non-index figure cache. */
+  schema?: number
   /** Package ids this figure was derived from. */
   deps: string[]
   /** Whether the cache file actually carries a `deps` field: false = legacy
@@ -110,7 +113,7 @@ export async function readRawCache(fs: FileSystem, target: FsTarget): Promise<Ra
   try {
     const info = await fs.stat(target)
     if (info === undefined || info.type !== 'file') return null
-    const parsed = JSON.parse(await fs.readText(target)) as { v?: unknown; deps?: unknown; requires?: unknown; data?: unknown }
+    const parsed = JSON.parse(await fs.readText(target)) as { v?: unknown; s?: unknown; deps?: unknown; requires?: unknown; data?: unknown }
     if (typeof parsed.v !== 'number') return null
     const deps = Array.isArray(parsed.deps)
       ? parsed.deps.filter((d): d is string => typeof d === 'string')
@@ -118,7 +121,14 @@ export async function readRawCache(fs: FileSystem, target: FsTarget): Promise<Ra
     const requires = Array.isArray(parsed.requires)
       ? parsed.requires.filter((d): d is string => typeof d === 'string')
       : []
-    return { v: parsed.v, deps, depsPresent: Array.isArray(parsed.deps), requires, data: parsed.data }
+    return {
+      v: parsed.v,
+      ...(typeof parsed.s === 'number' ? { schema: parsed.s } : {}),
+      deps,
+      depsPresent: Array.isArray(parsed.deps),
+      requires,
+      data: parsed.data,
+    }
   } catch {
     return null
   }

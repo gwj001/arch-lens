@@ -21,7 +21,7 @@ import { writeFigure } from "./figures.js";
 import { workspaceRelative } from "./paths.js";
 import { sectionText } from "./sequence.js";
 import { ensureAnalysisProfile } from "./analysis.js";
-import { priorRevisionPreamble } from "./docsgen.js";
+import { assertStreamChunk, priorRevisionPreamble } from "./docsgen.js";
 import { normalizeUsage, recordLlmCall } from "./llm-stats.js";
 import { ABORTED_MESSAGE, beginGenerationStage, endGenerationStage, generationSignal, reportGeneration, tailPreview } from "./abort.js";
 /** Cache file base name; the role language is appended (sanitized). */
@@ -449,6 +449,7 @@ function extractTreeFromText(text, docPath, root) {
  * is the role language; the tree is bounded to keep the request small.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param signal - optional cancellation (⏹ 终止).
  * @param methods - 🔬 方法级: append per-class method names so concept
@@ -460,7 +461,7 @@ function extractTreeFromText(text, docPath, root) {
  *   conclusion; code facts stay authoritative. '' = no claims available.
  * @returns the induced tree (empty on failure).
  */
-export async function generateFromFlow(ctx, index, language, signal, methods = false, prior = null, claims = '') {
+export async function generateFromFlow(ctx, index, sessionId, language, signal, methods = false, prior = null, claims = '') {
     const llm = ctx.get('llm');
     const defaultModel = ctx.get('agentDefaultModel');
     if (llm === undefined || defaultModel === undefined)
@@ -513,32 +514,34 @@ export async function generateFromFlow(ctx, index, language, signal, methods = f
         // ⚙️ live generation status (same mechanism as llmText).
         beginGenerationStage(signal, 'LLM：concept');
         let textTail = '';
-        for await (const chunk of prepared.stream({
-            provider: cfg.provider, model: cfg.model,
-            ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
-            ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
-            ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
-            ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
-            ...(signal === undefined ? {} : { signal }),
-            messages: [createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })],
-        })) {
-            if (signal?.aborted === true) {
-                endGenerationStage(signal);
+        try {
+            for await (const chunk of prepared.stream({
+                provider: cfg.provider, model: cfg.model,
+                ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
+                ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
+                ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
+                ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
+                ...(sessionId === null ? {} : { sessionId }),
+                ...(signal === undefined ? {} : { signal }),
+                messages: [createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })],
+            })) {
+                if (signal?.aborted === true)
+                    throw new Error(ABORTED_MESSAGE);
+                assertStreamChunk(chunk);
+                if (chunk.type === 'text-delta') {
+                    out += chunk.text;
+                    textTail = tailPreview(textTail, chunk.text);
+                    reportGeneration(signal, out.length, textTail);
+                }
+                if (chunk.type === 'usage')
+                    usage = chunk.usage;
+            }
+            if (signal?.aborted === true)
                 throw new Error(ABORTED_MESSAGE);
-            }
-            if (chunk.type === 'text-delta') {
-                out += chunk.text;
-                textTail = tailPreview(textTail, chunk.text);
-                reportGeneration(signal, out.length, textTail);
-            }
-            if (chunk.type === 'usage')
-                usage = chunk.usage;
         }
-        if (signal?.aborted === true) {
+        finally {
             endGenerationStage(signal);
-            throw new Error(ABORTED_MESSAGE);
         }
-        endGenerationStage(signal);
         recordLlmCall(index.root, 'concept', prompt, out, Date.now() - started, normalizeUsage(usage));
         const start = out.indexOf('[');
         const end = out.lastIndexOf(']');
@@ -602,6 +605,8 @@ export async function readConceptTree(fs, root, language, methods = false) {
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the LLM calls of this chain
+ *   to the provider.
  * @param index - code index result (for the flow fallback).
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -610,7 +615,7 @@ export async function readConceptTree(fs, root, language, methods = false) {
  *   induce from the method-level summary (methods + call edges).
  * @returns the concept tree, or an error result.
  */
-export async function conceptTree(ctx, fs, root, index, language, force, sandboxPolicy, methods = false) {
+export async function conceptTree(ctx, fs, root, sessionId, index, language, force, sandboxPolicy, methods = false) {
     const cacheTarget = await fs.resolve(cacheName(language, methods), { cwd: root }).catch(() => null);
     const factsVersion = await readFactVersion(fs, root);
     if (!force && cacheTarget !== null) {
@@ -651,7 +656,7 @@ export async function conceptTree(ctx, fs, root, index, language, force, sandbox
     // exist: the project's own claimed layering + code facts beat the profile's
     // pure-code induction — 声称→合成 wins over 无声称档案.
     if (!methods && claims === '') {
-        const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy);
+        const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy);
         if (profile.conceptTree !== undefined && profile.conceptTree.length > 0) {
             debug('[arch-lens] concept: shared analysis profile');
             await writeCache(profile.conceptTree);
@@ -668,7 +673,7 @@ export async function conceptTree(ctx, fs, root, index, language, force, sandbox
         if (stale !== null && Array.isArray(stale) && stale.length > 0)
             prior = stale;
     }
-    const tree = await generateFromFlow(ctx, index, language, generationSignal(root), methods, prior, claims);
+    const tree = await generateFromFlow(ctx, index, sessionId, language, generationSignal(root), methods, prior, claims);
     if (tree.length === 0)
         return { error: 'concept generation failed: no doc and LLM flow generation returned nothing' };
     await writeCache(tree);

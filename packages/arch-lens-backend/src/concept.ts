@@ -18,6 +18,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { debug } from './log.ts'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { LlmRuntime, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
@@ -28,7 +29,7 @@ import { workspaceRelative } from './paths.ts'
 import { sectionText } from './sequence.ts'
 import type { ArchLensConceptNode } from './types.ts'
 import { ensureAnalysisProfile } from './analysis.ts'
-import { priorRevisionPreamble } from './docsgen.ts'
+import { assertStreamChunk, priorRevisionPreamble } from './docsgen.ts'
 import { normalizeUsage, recordLlmCall } from './llm-stats.ts'
 import { ABORTED_MESSAGE, beginGenerationStage, endGenerationStage, generationSignal, reportGeneration, tailPreview } from './abort.ts'
 
@@ -458,6 +459,7 @@ function extractTreeFromText(text: string, docPath: string, root: string): Conce
  * is the role language; the tree is bounded to keep the request small.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param signal - optional cancellation (⏹ 终止).
  * @param methods - 🔬 方法级: append per-class method names so concept
@@ -472,6 +474,7 @@ function extractTreeFromText(text: string, docPath: string, root: string): Conce
 export async function generateFromFlow(
   ctx: Context,
   index: CodeIndexResult,
+  sessionId: SessionId | null,
   language: string,
   signal?: AbortSignal,
   methods = false,
@@ -528,31 +531,30 @@ export async function generateFromFlow(
     // ⚙️ live generation status (same mechanism as llmText).
     beginGenerationStage(signal, 'LLM：concept')
     let textTail = ''
-    for await (const chunk of prepared.stream({
-      provider: cfg.provider, model: cfg.model,
-      ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
-      ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
-      ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
-      ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
-      ...(signal === undefined ? {} : { signal }),
-      messages: [createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })],
-    })) {
-      if (signal?.aborted === true) {
-        endGenerationStage(signal)
-        throw new Error(ABORTED_MESSAGE)
+    try {
+      for await (const chunk of prepared.stream({
+        provider: cfg.provider, model: cfg.model,
+        ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
+        ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
+        ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
+        ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
+        ...(sessionId === null ? {} : { sessionId }),
+        ...(signal === undefined ? {} : { signal }),
+        messages: [createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })],
+      })) {
+        if (signal?.aborted === true) throw new Error(ABORTED_MESSAGE)
+        assertStreamChunk(chunk)
+        if (chunk.type === 'text-delta') {
+          out += chunk.text
+          textTail = tailPreview(textTail, chunk.text)
+          reportGeneration(signal, out.length, textTail)
+        }
+        if (chunk.type === 'usage') usage = chunk.usage
       }
-      if (chunk.type === 'text-delta') {
-        out += chunk.text
-        textTail = tailPreview(textTail, chunk.text)
-        reportGeneration(signal, out.length, textTail)
-      }
-      if (chunk.type === 'usage') usage = chunk.usage
-    }
-    if (signal?.aborted === true) {
+      if (signal?.aborted === true) throw new Error(ABORTED_MESSAGE)
+    } finally {
       endGenerationStage(signal)
-      throw new Error(ABORTED_MESSAGE)
     }
-    endGenerationStage(signal)
     recordLlmCall(index.root, 'concept', prompt, out, Date.now() - started, normalizeUsage(usage))
     const start = out.indexOf('[')
     const end = out.lastIndexOf(']')
@@ -616,6 +618,8 @@ export async function readConceptTree(
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the LLM calls of this chain
+ *   to the provider.
  * @param index - code index result (for the flow fallback).
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -628,6 +632,7 @@ export async function conceptTree(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   language: string,
   force: boolean,
@@ -673,7 +678,7 @@ export async function conceptTree(
   // exist: the project's own claimed layering + code facts beat the profile's
   // pure-code induction — 声称→合成 wins over 无声称档案.
   if (!methods && claims === '') {
-    const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy)
+    const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy)
     if (profile.conceptTree !== undefined && profile.conceptTree.length > 0) {
       debug('[arch-lens] concept: shared analysis profile')
       await writeCache(profile.conceptTree)
@@ -689,7 +694,7 @@ export async function conceptTree(
     const stale = await readStalePrior<ConceptTreeNode[]>(fs, cacheTarget, factsVersion)
     if (stale !== null && Array.isArray(stale) && stale.length > 0) prior = stale
   }
-  const tree = await generateFromFlow(ctx, index, language, generationSignal(root), methods, prior, claims)
+  const tree = await generateFromFlow(ctx, index, sessionId, language, generationSignal(root), methods, prior, claims)
   if (tree.length === 0) return { error: 'concept generation failed: no doc and LLM flow generation returned nothing' }
   await writeCache(tree)
   return tree

@@ -13,7 +13,7 @@ vi.mock('../src/docsgen.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/docsgen.ts')>()
   return {
     ...actual,
-    llmText: vi.fn(async (_ctx: unknown, _root: string, prompt: string) => {
+    llmText: vi.fn(async (_ctx: unknown, _root: string, _sessionId: unknown, prompt: string) => {
       llmCalls.push(prompt)
       const wants = (needle: string): boolean => prompt.includes(needle)
       if (wants('coreIds') && wants('conceptTree')) {
@@ -94,14 +94,14 @@ describe('flow generation viewpoints (angle)', () => {
 
     // Requesting each angle costs only the shared profile's 2 calls — the
     // map carries both, so switching angles is instant.
-    const event = await flowDiagram(ctx, fs, '/ws', idx, '中文', false, 'event')
+    const event = await flowDiagram(ctx, fs, '/ws', null, idx, '中文', false, 'event')
     expect(!('error' in event)).toBe(true)
     expect('source' in event && event.source).toBe('flow')
     expect('angle' in event && event.angle).toBe('event')
     expect('mermaid' in event && event.mermaid).toContain('a --> b')
     expect(llmCalls.length).toBe(2)
 
-    const pipeline = await flowDiagram(ctx, fs, '/ws', idx, '中文', false, 'pipeline')
+    const pipeline = await flowDiagram(ctx, fs, '/ws', null, idx, '中文', false, 'pipeline')
     expect(!('error' in pipeline)).toBe(true)
     expect('angle' in pipeline && pipeline.angle).toBe('pipeline')
     expect('mermaid' in pipeline && pipeline.mermaid).toContain('a --> c')
@@ -116,7 +116,7 @@ describe('flow generation viewpoints (angle)', () => {
     // force=true bypasses the per-angle disk cache but NOT the shared
     // profile: the pipeline diagram comes from the profile map, so a forced
     // request costs no extra LLM call.
-    const flow = await flowDiagram(ctx, fs, '/ws', idx, '中文', true, 'pipeline')
+    const flow = await flowDiagram(ctx, fs, '/ws', null, idx, '中文', true, 'pipeline')
     expect(!('error' in flow)).toBe(true)
     expect('source' in flow && flow.source).toBe('flow')
     expect('angle' in flow && flow.angle).toBe('pipeline')
@@ -131,7 +131,7 @@ describe('flow generation viewpoints (angle)', () => {
     const ctx = fakeCtx()
     const idx = index()
 
-    const induced = await generateFlowFromCode(ctx, idx, '中文', 'event')
+    const induced = await generateFlowFromCode(ctx, idx, null, '中文', 'event')
     expect(induced).not.toBeNull()
     expect(induced!.source).toBe('flow')
     expect(induced!.angle).toBe('event')

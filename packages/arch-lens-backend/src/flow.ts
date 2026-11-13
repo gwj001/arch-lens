@@ -19,6 +19,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { debug } from './log.ts'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readStalePrior, readVersionedCache } from './fact-cache.ts'
@@ -137,19 +138,20 @@ function extractMermaid(out: string): string {
  * the evidence is the doc's own text.
  * @param ctx - host context.
  * @param root - absolute workspace root (per-root LLM ledger attribution).
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param pseudo - the doc's pseudo-code flow block.
  * @param language - role language.
  * @param signal - optional cancellation (⏹ 终止).
  * @returns mermaid flowchart source ('' on failure).
  */
-async function transcodeFlow(ctx: Context, root: string, pseudo: string, language: string, signal?: AbortSignal): Promise<string> {
+async function transcodeFlow(ctx: Context, root: string, sessionId: SessionId | null, pseudo: string, language: string, signal?: AbortSignal): Promise<string> {
   const prompt = `你是流程图转换器。把下面的流程伪代码块转换成 Mermaid flowchart：\n`
     + `- 只转换表示形式，不增删任何步骤、分支、顺序或语义；\n`
     + `- 节点 label 保留原文术语（不翻译）；分支条件作为边的 label；\n`
     + `- 输出语言：${language}（仅用于必要的中文说明，节点术语保持原文）；\n`
     + `- 严格只输出 mermaid 源码（flowchart TD 开头），不要代码块围栏，不要任何解释。\n\n`
     + `流程块：\n${pseudo}`
-  return extractMermaid(await llmText(ctx, root, prompt, 0.2, undefined, 'flow-transcode', signal))
+  return extractMermaid(await llmText(ctx, root, sessionId, prompt, 0.2, undefined, 'flow-transcode', signal))
 }
 
 /**
@@ -159,6 +161,7 @@ async function transcodeFlow(ctx: Context, root: string, pseudo: string, languag
  * or pipeline (data-product flow). Result is `source: 'flow'` (non-authoritative).
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param angle - flow generation viewpoint.
  * @param signal - optional cancellation (⏹ 终止).
@@ -171,6 +174,7 @@ async function transcodeFlow(ctx: Context, root: string, pseudo: string, languag
 export async function generateFlowFromCode(
   ctx: Context,
   index: CodeIndexResult,
+  sessionId: SessionId | null,
   language: string,
   angle: FlowAngle = 'event',
   signal?: AbortSignal,
@@ -188,7 +192,7 @@ export async function generateFlowFromCode(
     const prompt = prior !== null && prior.mermaid !== ''
       ? priorRevisionPreamble(language) + `【上一版流程图】\n标题：${prior.title}\nmermaid：\n${prior.mermaid}\n\n${basePrompt}`
       : basePrompt
-    const out = await llmText(ctx, index.root, prompt, 0.3, undefined, 'flow', signal)
+    const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'flow', signal)
     const start = out.indexOf('{')
     const end = out.lastIndexOf('}')
     if (start < 0 || end <= start) return null
@@ -250,6 +254,8 @@ export async function readFlow(
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies every LLM call of this chain
+ *   to the provider.
  * @param index - code index result (for the induction fallback).
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -264,6 +270,7 @@ export async function flowDiagram(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   language: string,
   force: boolean,
@@ -312,7 +319,7 @@ export async function flowDiagram(
         return result
       }
       if (block.pseudo !== undefined) {
-        const mermaid = await transcodeFlow(ctx, root, block.pseudo, language, generationSignal(root))
+        const mermaid = await transcodeFlow(ctx, root, sessionId, block.pseudo, language, generationSignal(root))
         if (mermaid !== '') {
           const result: ArchLensFlowResult = { title: block.title, source: 'doc', ref: block.ref, sourceText: block.pseudo, mermaid }
           await writeCache(result)
@@ -327,7 +334,7 @@ export async function flowDiagram(
   // profile is entity-level by design, so a 🔬 request goes straight to its
   // own method-level induction (the profile never carries methods).
   if (!methods) {
-    const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy)
+    const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy)
     const profileFlow = profile.flow?.[angle]
     if (profileFlow !== undefined && profileFlow.mermaid !== '') {
       debug(`[arch-lens] flow: shared analysis profile (angle=${angle})`)
@@ -350,7 +357,7 @@ export async function flowDiagram(
     const stale = await readStalePrior<ArchLensFlowResult>(fs, cacheTarget, factsVersion)
     if (stale !== null && typeof stale === 'object' && typeof stale.mermaid === 'string' && stale.mermaid !== '') prior = stale
   }
-  const induced = await generateFlowFromCode(ctx, index, language, angle, generationSignal(root), methods, prior)
+  const induced = await generateFlowFromCode(ctx, index, sessionId, language, angle, generationSignal(root), methods, prior)
   if (induced === null) return { error: 'flow generation failed: no doc flow block and LLM induction returned nothing' }
   await writeCache(induced)
   return induced

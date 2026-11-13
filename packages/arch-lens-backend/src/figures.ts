@@ -13,6 +13,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
 import { invalidateRequiring, readFactVersion, readRawCache, readStalePrior, writeVersionedCache } from './fact-cache.ts'
 import { CACHE_DIR } from './cache-dir.ts'
@@ -40,6 +41,10 @@ export interface FigureEnv {
   ctx: Context
   fs: FileSystem
   root: string
+  /** Session whose id identifies this figure's LLM calls to the provider
+   * (null when no session is bound yet — a route that bills or rejects per
+   * conversation then refuses the call). */
+  sessionId: SessionId | null
   /** Code index facts (every chain except duties). */
   index: CodeIndexResult
   /** Scanned graph facts (duties). */
@@ -84,17 +89,17 @@ export const FIGURE_SPECS: readonly FigureKindSpec[] = [
   {
     id: 'duties',
     cacheName: language => summariesCacheName(language),
-    build: env => summarizeDuties(env.ctx, env.fs, env.root, env.graph, env.language, env.policy),
+    build: env => summarizeDuties(env.ctx, env.fs, env.root, env.sessionId, env.graph, env.language, env.policy),
   },
   {
     id: 'concepts',
     cacheName: (language, methods) => conceptCacheName(language, methods === true),
-    build: (env, force) => conceptTree(env.ctx, env.fs, env.root, env.index, env.language, force, env.policy),
+    build: (env, force) => conceptTree(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, env.policy),
   },
   {
     id: 'core',
     cacheName: (language, methods) => coreCacheName(language, methods === true),
-    build: (env, force) => coreGraph(env.ctx, env.fs, env.root, env.index, env.language, force, env.policy),
+    build: (env, force) => coreGraph(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, env.policy),
   },
   {
     // 完整链（D5）：缓存(非 force)→文档时序节→共享档案 seqMessages→LLM 归纳。
@@ -102,19 +107,19 @@ export const FIGURE_SPECS: readonly FigureKindSpec[] = [
     id: 'seq',
     cacheName: (language, methods) => seqCacheName(language, methods === true),
     build: async (env, force) => {
-      const result = await resolveSequence(env.ctx, env.fs, env.root, env.index, env.language, env.policy, 'flow', false, force)
+      const result = await resolveSequence(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, env.policy, 'flow', false, force)
       return result ?? { error: 'sequence chain produced no usable data' }
     },
   },
   {
     id: 'flow-event',
     cacheName: (language, methods) => flowCacheName(language, 'event', methods === true),
-    build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.index, env.language, force, 'event', env.policy),
+    build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, 'event', env.policy),
   },
   {
     id: 'flow-pipeline',
     cacheName: (language, methods) => flowCacheName(language, 'pipeline', methods === true),
-    build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.index, env.language, force, 'pipeline', env.policy),
+    build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, 'pipeline', env.policy),
   },
   {
     // 完整链（D5）：缓存(非 force)→共享档案 events→LLM 归纳。
@@ -125,7 +130,7 @@ export const FIGURE_SPECS: readonly FigureKindSpec[] = [
         const cached = await readStructuredCache(env.fs, env.root, env.language, 'interaction')
         if (cached !== null) return cached
       }
-      const profile = await ensureAnalysisProfile(env.ctx, env.fs, env.root, env.index, env.language, env.policy)
+      const profile = await ensureAnalysisProfile(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, env.policy)
       const events = profile.events
       if (events !== undefined && events.length > 0) {
         const factsVersion = await readFactVersion(env.fs, env.root)
@@ -142,7 +147,7 @@ export const FIGURE_SPECS: readonly FigureKindSpec[] = [
           if (Array.isArray(stale)) prior = stale
         }
       }
-      return writeStructuredCache(env.ctx, env.fs, env.root, env.index, env.language, 'interaction', env.policy, false, prior)
+      return writeStructuredCache(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, 'interaction', env.policy, false, prior)
     },
   },
 ]
@@ -307,6 +312,12 @@ export async function readIndexFacts(
   const envelope = await readRawCache(fs, target)
   if (envelope === null || envelope.v !== factsVersion) {
     return { error: '代码索引与当前事实版本不一致，请先点击「↻ 重新扫描」' }
+  }
+  // The provider stamps a payload schema revision; an older cache (written
+  // before the import-binding/export tables existed) has no `s` and must not
+  // be served to symbol resolution — ask for a rescan, which rebuilds it.
+  if (envelope.schema === undefined) {
+    return { error: '代码索引缓存版本过旧（缺少符号表），请先点击「↻ 重新扫描」' }
   }
   const index = envelope.data as CodeIndexResult | undefined
   if (index === undefined || !Array.isArray(index.packages) || index.packages.length === 0) {

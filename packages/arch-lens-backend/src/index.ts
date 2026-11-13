@@ -15,7 +15,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { debug } from './log.ts'
 import { unlink } from 'node:fs/promises'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { SessionId, type SessionId as SessionIdValue } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-session'
 import s from '@deepseek-ai/schemastery'
@@ -297,7 +297,7 @@ export class ArchLensService extends TypertRemoteService {
   private resolveRoot(): string | { error: string } {
     const target = this.targetSessionId
     if (target !== null) {
-      const session = this.ctx.get('sessions')?.get(target as SessionId)
+      const session = this.ctx.get('sessions')?.get(SessionId(target))
       const cwd = session?.header.cwd
       if (cwd !== undefined) return cwd
     }
@@ -314,7 +314,7 @@ export class ArchLensService extends TypertRemoteService {
    * action (AI 生成 / 动态出图 / 讲解 run inside the session's agent turn). */
   private sessionUsageSnapshot(sessionId: string | null | undefined): SessionUsageSnapshot | undefined {
     if (sessionId === null || sessionId === undefined) return undefined
-    const session = this.ctx.get('sessions')?.get(sessionId as SessionId)
+    const session = this.ctx.get('sessions')?.get(SessionId(sessionId))
     if (session === undefined) return undefined
     const projections = this.ctx.get('sessionProjections') as
       | { snapshot(s: unknown): { values: Record<string, SessionUsageSnapshot> } }
@@ -326,7 +326,7 @@ export class ArchLensService extends TypertRemoteService {
    * the staged and the current session tokenUsage) to the answering session's
    * WORKSPACE ledger (per-root accounting; llm-stats.ts). */
   private recordSessionUsage(kind: string, label: string, stagedAt: number, usageStart: SessionUsageSnapshot | undefined, sessionId: string | null): void {
-    const session = sessionId === null ? undefined : this.ctx.get('sessions')?.get(sessionId as SessionId)
+    const session = sessionId === null ? undefined : this.ctx.get('sessions')?.get(SessionId(sessionId))
     const end = this.sessionUsageSnapshot(sessionId)
     if (usageStart === undefined || end === undefined) return
     const delta: SessionUsageSnapshot = {
@@ -634,7 +634,7 @@ export class ArchLensService extends TypertRemoteService {
     // 手拼 `${base}-${lang}.json`，flow 的真实文件名（语言+视角）永远拼不中，
     // 增量模式被判定为“缺失”而每次 force 重画——注册表结构性修复该漏洞。
     const outcome = await runEntityFigurePass(
-      { ctx: this.ctx, fs, root, index, graph, language, policy },
+      { ctx: this.ctx, fs, root, sessionId: this.lineSessionId(), index, graph, language, policy },
       incremental,
     )
     if (outcome.errors.length > 0) return { error: `generateAll: ${outcome.errors.join('; ')}` }
@@ -931,6 +931,23 @@ export class ArchLensService extends TypertRemoteService {
   }
 
   /**
+   * The target session's id for host-side LLM calls, branded for
+   * `GenerateOptions.sessionId`.
+   *
+   * These generations run OUTSIDE the agent turn (the panel calls them over
+   * RPC), so no loop stamps the session on the request and each chain must
+   * pass this value down explicitly. A route that identifies callers per
+   * conversation requires it: opencode answers an unidentified request with
+   * 400 MissingSessionID ("cannot be routed efficiently"), which failed the
+   * whole 全量重建 pass. Null (no session bound yet) omits the field, and the
+   * route reports its own refusal.
+   * @returns the branded target session id, or null when none is bound.
+   */
+  private lineSessionId(): SessionIdValue | null {
+    return this.targetSessionId === null ? null : SessionId(this.targetSessionId)
+  }
+
+  /**
    * Pre-flight write check for the LLM-generating write paths (generateAll,
    * AI 生成, 追问重画, 文档, rescan rebuild): when the session sandbox is
    * read-only every cache write would be denied — refusing BEFORE the (often
@@ -994,7 +1011,7 @@ export class ArchLensService extends TypertRemoteService {
         const graph = await this.requireGraph()
         if ('error' in graph) return graph
         const index = await this.indexWorkspaceShared(root)
-        return await generateDocChapters(this.ctx, this.ctx.fs, root, index, graph, request.language ?? '中文', this.sessionPolicy())
+        return await generateDocChapters(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, graph, request.language ?? '中文', this.sessionPolicy())
       } catch (error) {
         return { error: `generate docs failed: ${error instanceof Error ? error.message : String(error)}` }
       }
@@ -1058,7 +1075,7 @@ export class ArchLensService extends TypertRemoteService {
         : request.kind === 'deps' || request.kind === 'er' ? 'core'
           : request.kind === 'interaction' ? 'events'
             : request.kind
-      const profile = await regenerateProfileField(this.ctx, this.ctx.fs, root, index, language, kind, this.sessionPolicy())
+      const profile = await regenerateProfileField(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, kind, this.sessionPolicy())
       // 同步落各图版本化缓存：profile 已更新，但读侧 remote（readConceptTree /
       // readFlow / readSequence / events / readCore）只认各图独立缓存文件——
       // 不写的话重开/重拉会 miss（画不出来）。writeFigureCache 已版本化。
@@ -1131,12 +1148,12 @@ export class ArchLensService extends TypertRemoteService {
     try {
       switch (kind) {
         case 'concepts': {
-          const tree = await generateFromFlow(this.ctx, index, language, generationSignal(root), true)
+          const tree = await generateFromFlow(this.ctx, index, this.lineSessionId(), language, generationSignal(root), true)
           if (tree.length === 0) return { error: 'concept method-level generation produced no tree' }
           return { kind: 'concepts', tree }
         }
         case 'seq': {
-          const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, index, language, 'seq', this.sessionPolicy(), true)
+          const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, 'seq', this.sessionPolicy(), true)
           if (!Array.isArray(generated) || generated.length === 0) return { error: 'seq method-level generation produced no messages' }
           return { kind: 'seq', messages: generated as ArchLensSequenceMessage[] }
         }
@@ -1145,19 +1162,19 @@ export class ArchLensService extends TypertRemoteService {
           // its own LLM call) so the angle switch stays instant afterwards.
           const flows: Partial<Record<FlowAngle, ArchLensFlowResult>> = {}
           for (const angle of ['event', 'pipeline'] as FlowAngle[]) {
-            const flow = await flowDiagram(this.ctx, this.ctx.fs, root, index, language, true, angle, this.sessionPolicy(), true)
+            const flow = await flowDiagram(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, true, angle, this.sessionPolicy(), true)
             if (!('error' in flow)) flows[angle] = flow
           }
           if (Object.keys(flows).length === 0) return { error: 'flow method-level generation produced no diagram' }
           return { kind: 'flow', flows }
         }
         case 'interaction': {
-          const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, index, language, 'interaction', this.sessionPolicy(), true)
+          const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, 'interaction', this.sessionPolicy(), true)
           if (!Array.isArray(generated) || generated.length === 0) return { error: 'events method-level generation produced no events' }
           return { kind: 'interaction', events: generated as ArchLensEventRow[] }
         }
         default: {
-          const core = await coreGraph(this.ctx, this.ctx.fs, root, index, language, true, this.sessionPolicy(), true)
+          const core = await coreGraph(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, true, this.sessionPolicy(), true)
           if ('error' in core) return { error: core.error }
           return { kind: 'core', core: { ids: core.ids, source: core.source } }
         }
@@ -1179,7 +1196,7 @@ export class ArchLensService extends TypertRemoteService {
   async remoteLastAnswer(request: { sessionId?: string }): Promise<{ text: string; reasoning: string } | { error: string }> {
     const sessionId = request.sessionId ?? this.targetSessionId
     if (sessionId === null) return { error: 'no target session' }
-    const session = this.ctx.get('sessions')?.get(sessionId as SessionId)
+    const session = this.ctx.get('sessions')?.get(SessionId(sessionId))
     if (session === undefined) return { error: 'session not found' }
     try {
       const messages = session.deriveMessages()
@@ -1854,7 +1871,7 @@ export class ArchLensService extends TypertRemoteService {
       const controller = new AbortController()
       this.followUpAbort.set(root, controller)
       try {
-        return await figureFollowUp(this.ctx, this.ctx.fs, root, index, { ...request, language: request.language ?? '中文' }, this.sessionPolicy(), controller.signal)
+        return await figureFollowUp(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, { ...request, language: request.language ?? '中文' }, this.sessionPolicy(), controller.signal)
       } finally {
         if (this.followUpAbort.get(root) === controller) this.followUpAbort.delete(root)
       }
@@ -1973,7 +1990,7 @@ export class ArchLensService extends TypertRemoteService {
       // 写路径：包目录「🤖 AI 生成」——LLM 补齐缺失总结并落缓存。
       const blocked = this.ensureWritable()
       if (blocked !== null) return { error: `summarize duties: ${blocked}` }
-      return summarizeDuties(this.ctx, this.ctx.fs, root, graph, language, this.sessionPolicy())
+      return summarizeDuties(this.ctx, this.ctx.fs, root, this.lineSessionId(), graph, language, this.sessionPolicy())
     }
     return await readDutySummaries(this.ctx.fs, root, language)
   }
@@ -1993,7 +2010,7 @@ export class ArchLensService extends TypertRemoteService {
     if (typeof root !== 'string') return root
     const graph = await this.requireGraph()
     if ('error' in graph) return graph
-    return summarizeProgress(this.ctx, this.ctx.fs, root, graph, this.notesFile, request.language ?? '中文', request.force === true, this.sessionPolicy())
+    return summarizeProgress(this.ctx, this.ctx.fs, root, this.lineSessionId(), graph, this.notesFile, request.language ?? '中文', request.force === true, this.sessionPolicy())
   }
 
   /**

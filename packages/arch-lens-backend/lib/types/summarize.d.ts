@@ -8,6 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { ArchLensGraph } from './types.ts';
 /**
  * The AUTHORITATIVE duty-summaries cache file name, exported for the figure
@@ -36,11 +37,12 @@ export declare function readDutySummaries(fs: FileSystem, root: string, language
  * @param ctx - host context carrying llm and agentDefaultModel services.
  * @param fs - the filesystem service.
  * @param root - absolute workspace root.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param graph - scanned graph.
  * @param language - role language for the summaries (default '中文').
  * @returns id → summary map, or an error result.
  */
-export declare function summarizeDuties(ctx: Context, fs: FileSystem, root: string, graph: ArchLensGraph, language: string, sandboxPolicy?: SandboxExecutionPolicy): Promise<Record<string, string> | {
+export declare function summarizeDuties(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, graph: ArchLensGraph, language: string, sandboxPolicy?: SandboxExecutionPolicy): Promise<Record<string, string> | {
     error: string;
 }>;
 //# sourceMappingURL=summarize.d.ts.map

@@ -16,6 +16,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { CACHE_DIR } from "./cache-dir.js";
 import { readFactVersion, readVersionedCache, writeVersionedCache } from "./fact-cache.js";
 import { appendNote, parseNotes, readNotes } from "./notes.js";
+import { assertStreamChunk } from "./docsgen.js";
 import { normalizeUsage, recordLlmCall } from "./llm-stats.js";
 import { ABORTED_MESSAGE, beginGenerationStage, endGenerationStage, generationSignal, reportGeneration, tailPreview } from "./abort.js";
 /** Cache file base name; the role language is appended (sanitized). */
@@ -56,13 +57,14 @@ function askedComponentIds(entries, nodes) {
  * @param ctx - host context carrying llm and agentDefaultModel services.
  * @param fs - the filesystem service.
  * @param root - absolute workspace root.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param graph - scanned graph.
  * @param notesFile - note file name.
  * @param language - role language for the summary (default '中文').
  * @param force - regenerate even when a cached summary exists.
  * @returns the progress result, or an error result.
  */
-export async function summarizeProgress(ctx, fs, root, graph, notesFile, language, force, sandboxPolicy) {
+export async function summarizeProgress(ctx, fs, root, sessionId, graph, notesFile, language, force, sandboxPolicy) {
     const cacheTarget = await fs.resolve(cacheName(language), { cwd: root }).catch(() => null);
     // Version-bound like every other cached figure: a re-scan advances the
     // facts version and the stale summary (old denominator, old coverage) can
@@ -118,36 +120,38 @@ export async function summarizeProgress(ctx, fs, root, graph, notesFile, languag
         // ⚙️ live generation status (same mechanism as llmText).
         beginGenerationStage(signal, 'LLM：progress');
         let textTail = '';
-        for await (const chunk of prepared.stream({
-            provider: cfg.provider,
-            model: cfg.model,
-            ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
-            ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
-            ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
-            ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
-            ...(signal.aborted ? {} : { signal }),
-            messages: [createUserMessage({
-                    content: [{ type: 'text', text: prompt }],
-                    source: { kind: 'user' },
-                })],
-        })) {
-            if (signal.aborted) {
-                endGenerationStage(signal);
+        try {
+            for await (const chunk of prepared.stream({
+                provider: cfg.provider,
+                model: cfg.model,
+                ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
+                ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
+                ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
+                ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
+                ...(sessionId === null ? {} : { sessionId }),
+                ...(signal.aborted ? {} : { signal }),
+                messages: [createUserMessage({
+                        content: [{ type: 'text', text: prompt }],
+                        source: { kind: 'user' },
+                    })],
+            })) {
+                if (signal.aborted)
+                    throw new Error(ABORTED_MESSAGE);
+                assertStreamChunk(chunk);
+                if (chunk.type === 'text-delta') {
+                    out += chunk.text;
+                    textTail = tailPreview(textTail, chunk.text);
+                    reportGeneration(signal, out.length, textTail);
+                }
+                if (chunk.type === 'usage')
+                    usage = chunk.usage;
+            }
+            if (signal.aborted)
                 throw new Error(ABORTED_MESSAGE);
-            }
-            if (chunk.type === 'text-delta') {
-                out += chunk.text;
-                textTail = tailPreview(textTail, chunk.text);
-                reportGeneration(signal, out.length, textTail);
-            }
-            if (chunk.type === 'usage')
-                usage = chunk.usage;
         }
-        if (signal.aborted) {
+        finally {
             endGenerationStage(signal);
-            throw new Error(ABORTED_MESSAGE);
         }
-        endGenerationStage(signal);
         recordLlmCall(root, 'progress', prompt, out, Date.now() - started, normalizeUsage(usage));
         const summary = out.trim();
         if (summary === '')

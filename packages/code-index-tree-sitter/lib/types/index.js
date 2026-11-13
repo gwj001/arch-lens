@@ -9,6 +9,7 @@ import { collectSources, detectLanguage, discoverPackageRoots, manifestDeps, rea
 import { extractJava } from "./java-adapter.js";
 import { extractPython } from "./python-adapter.js";
 import { extractTs } from "./ts-adapter.js";
+import { readTsconfigAliases } from "./tsconfig.js";
 import { unwrapIndexEnvelope, wrapIndexEnvelope } from "./envelope.js";
 /** Disk cache file under the shared workspace cache directory (`index/`,
  * mirrored from the arch-lens backend's CACHE_DIR so all artifacts land in
@@ -29,7 +30,7 @@ export function apply(ctx) {
         throw new Error('code-index-tree-sitter requires the fs service');
     new CodeIndexTreeSitter(ctx, fs);
 }
-/** Extract one source file into imports, entities, and calls by language. */
+/** Extract one source file into imports, entities, calls, and exports by language. */
 function extractFile(rel, source, language) {
     switch (language) {
         case 'typescript':
@@ -122,7 +123,15 @@ class CodeIndexTreeSitter extends CodeIndex {
         const results = await mapLimit(packageRoots, CONCURRENCY, pkgDir => this.indexPackage(root, pkgDir, language));
         const packages = results.filter((pkg) => pkg !== undefined);
         const calls = packages.flatMap(pkg => pkg.calls ?? []);
-        const result = { root, language, packages, ...(calls.length > 0 ? { calls } : {}) };
+        // Path aliases are workspace-level (root tsconfig), not per package.
+        const aliases = language === 'typescript' ? await readTsconfigAliases(this.fs, root) : undefined;
+        const result = {
+            root,
+            language,
+            packages,
+            ...(calls.length > 0 ? { calls } : {}),
+            ...(aliases === undefined ? {} : { pathAliases: aliases.paths, baseUrl: aliases.baseUrl }),
+        };
         if (cacheFile !== null && factsVersion !== 0) {
             try {
                 await this.fs.writeText(cacheFile, wrapIndexEnvelope(factsVersion, result), undefined, undefined, sandboxPolicy);
@@ -170,6 +179,7 @@ class CodeIndexTreeSitter extends CodeIndex {
         const entities = [];
         const imports = [];
         const calls = [];
+        const exports = [];
         const entryFiles = [];
         for (const file of files) {
             const rel = relPath(root, file.displayPath);
@@ -180,6 +190,7 @@ class CodeIndexTreeSitter extends CodeIndex {
             entities.push(...extracted.entities);
             imports.push(...extracted.imports);
             calls.push(...(extracted.calls ?? []));
+            exports.push(...(extracted.exports ?? []));
             if (isEntryFile(rel, language))
                 entryFiles.push(rel);
         }
@@ -192,6 +203,7 @@ class CodeIndexTreeSitter extends CodeIndex {
             imports,
             entryFiles,
             ...(calls.length > 0 ? { calls } : {}),
+            ...(exports.length > 0 ? { exports } : {}),
         };
     }
 }

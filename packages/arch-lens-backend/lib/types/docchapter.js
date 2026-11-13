@@ -665,27 +665,29 @@ function renderLandedDoc(kind, language, markdown, degraded, figureBlocks) {
  * hallucination gate (one repair round) → envelope cache + landed file.
  * Faithful prose is the only prose that gets cached; a still-violating draft
  * lands with a warning but is NOT cached (the next round retries it).
+ * @param sessionId - session whose id identifies the chapter's LLM calls to
+ *   the provider.
  * @param priorMarkdown - phase 1 prior draft: a STALE chapter's markdown to
  *   revise instead of writing from scratch ('' = blank generation).
  * @param requires - phase 2 spine deps: figure-cache kinds this chapter
  *   embeds, recorded in the envelope for cascade invalidation.
  * @returns the chapter outcome.
  */
-export async function generateDocChapter(ctx, fs, root, kind, language, facts, truth, factsVersion, chapterDeps, figureBlocks = '', sandboxPolicy, priorMarkdown = '', requires = []) {
+export async function generateDocChapter(ctx, fs, root, sessionId, kind, language, facts, truth, factsVersion, chapterDeps, figureBlocks = '', sandboxPolicy, priorMarkdown = '', requires = []) {
     const title = chapterTitle(kind, language);
     const signal = generationSignal(root);
     const base = { kind, title, state: 'failed' };
     const prompt = priorMarkdown === ''
         ? chapterPrompt(kind, language, facts)
         : chapterRevisePrompt(kind, language, facts, priorMarkdown);
-    let markdown = extractChapterMarkdown(await llmText(ctx, root, prompt, CHAPTER_TEMPERATURE, undefined, 'docs', signal));
+    let markdown = extractChapterMarkdown(await llmText(ctx, root, sessionId, prompt, CHAPTER_TEMPERATURE, undefined, 'docs', signal));
     if (markdown === null)
         return { ...base, reason: '模型输出未包含 {"markdown": …} JSON' };
     let violations = checkDocProse(markdown, truth);
     const firstDraftViolations = violations.length;
     if (violations.length > 0) {
         // ONE targeted repair round: fix references only, semantics untouched.
-        const repaired = extractChapterMarkdown(await llmText(ctx, root, chapterRepairPrompt(language, violations, markdown), CHAPTER_TEMPERATURE, undefined, 'docs', signal));
+        const repaired = extractChapterMarkdown(await llmText(ctx, root, sessionId, chapterRepairPrompt(language, violations, markdown), CHAPTER_TEMPERATURE, undefined, 'docs', signal));
         if (repaired !== null) {
             const recheck = checkDocProse(repaired, truth);
             if (recheck.length < violations.length) {
@@ -728,13 +730,15 @@ export async function generateDocChapter(ctx, fs, root, kind, language, facts, t
  * @param ctx - host context (llm services).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies every chapter's LLM calls to
+ *   the provider.
  * @param index - code index facts.
  * @param graph - scanned graph facts.
  * @param language - role language.
  * @param sandboxPolicy - session-scoped write policy.
  * @returns per-chapter outcomes, or a round-level error.
  */
-export async function generateDocChapters(ctx, fs, root, index, graph, language, sandboxPolicy) {
+export async function generateDocChapters(ctx, fs, root, sessionId, index, graph, language, sandboxPolicy) {
     const factsVersion = await readFactVersion(fs, root);
     if (factsVersion === 0)
         console.warn('[arch-lens] docchapters: facts version unknown (0) — chapters land without envelope caches');
@@ -799,7 +803,7 @@ export async function generateDocChapters(ctx, fs, root, index, graph, language,
                 if (stale !== null && typeof stale.markdown === 'string' && stale.markdown !== '')
                     priorMarkdown = stale.markdown;
             }
-            const outcome = await generateDocChapter(ctx, fs, root, kind, language, facts, truth, factsVersion, chapterDeps, chapterFigureBlocks(kind, figureCache, graph, language), sandboxPolicy, priorMarkdown, CHAPTER_REQUIRES[kind]);
+            const outcome = await generateDocChapter(ctx, fs, root, sessionId, kind, language, facts, truth, factsVersion, chapterDeps, chapterFigureBlocks(kind, figureCache, graph, language), sandboxPolicy, priorMarkdown, CHAPTER_REQUIRES[kind]);
             outcomes.push(outcome);
             console.log(`[arch-lens] docchapter ${kind}: ${outcome.state}${outcome.degraded === true ? ' (degraded)' : ''}${outcome.violations === undefined || outcome.violations === 0 ? '' : ` (first-draft violations: ${outcome.violations})`}`);
         }

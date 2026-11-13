@@ -10,6 +10,7 @@
 import { groupLabel } from './types.ts'
 import type { ArchLensGraph } from './types.ts'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
+import { buildSymbolTable, normalizePath, resolveSpecifier } from './symbols.ts'
 
 /** Escape a mermaid node label. */
 function label(text: string): string {
@@ -39,52 +40,26 @@ const ER_LINE_STYLE = '%%{init: {"themeVariables": {"er": {"lineColor": "#b45309
 
 /**
  * Aggregate code-index imports into package-level edges: package A → package B
- * when a source file of A imports a module that resolves to B (B's id is a
- * path segment of the import specifier, or B's entry imports land in A).
- * External modules (npm/python/java packages outside the workspace) are
- * dropped so the graph stays workspace-internal.
+ * when a source file of A imports a module that resolves to B. Resolution is
+ * the shared symbol-table resolver (symbols.ts), so relative paths, tsconfig
+ * path aliases and workspace package names all behave the same here as in the
+ * call graph. External modules (npm/python/java packages outside the
+ * workspace) are dropped so the graph stays workspace-internal.
  * @param index - code index result.
  * @returns package id → package ids it imports.
  */
 export function importEdges(index: CodeIndexResult): Map<string, string[]> {
-  const byId = new Map<string, string>()
-  for (const pkg of index.packages) byId.set(pkg.id, pkg.id)
-  // Prefix map: match import specifiers against package ids/dirs.
-  const prefixes: string[] = index.packages.map(pkg => pkg.id)
+  const table = buildSymbolTable(index)
   const edges = new Map<string, Set<string>>()
   for (const pkg of index.packages) {
     const targets = new Set<string>()
     for (const imp of pkg.imports) {
-      const spec = imp.to
-      // Local relative imports: resolve against the importing file's dir
-      // segments to find the owning package (same-package or another).
-      if (spec.startsWith('.')) {
-        const fromDir = imp.from.split('/').slice(0, -1)
-        const resolved = [...fromDir, ...spec.split('/').filter(part => part !== '.' && part !== '..')].filter(Boolean)
-        // Walk from longest suffix to find a package whose id is a path segment.
-        for (const candidate of resolved.slice(1)) {
-          if (candidate === undefined) continue
-          if (byId.has(candidate) || byId.has(candidate.replace(/^dsh-/, ''))) {
-            const id = candidate.replace(/^dsh-/, '')
-            targets.add(id)
-            break
-          }
-        }
-        continue
-      }
-      // Bare specifiers: match a package id appearing as a path segment.
-      // Specifier segments carry npm scope (`@deepseek-ai`) and a `dsh-`
-      // prefix that package short ids drop — normalize both sides.
-      for (const id of prefixes) {
-        const parts = spec.split('/')
-        const normalized = parts.map(part => part.replace(/^dsh-/, ''))
-        const first = parts[0]
-        if (normalized.includes(id) || first === id || (first !== undefined && first.startsWith(id))) {
-          targets.add(id)
-          break
-        }
-      }
+      const target = resolveSpecifier(table, imp.to, normalizePath(imp.from))
+      if (target === undefined) continue
+      targets.add(target.pkg)
     }
+    // A package that imports anything keeps its entry even when every target
+    // is itself (self-edges are filtered below) — the map's shape is stable.
     if (targets.size > 0) edges.set(pkg.id, targets)
   }
   return new Map([...edges].map(([from, tos]) => [from, [...tos].filter(to => to !== from)]))

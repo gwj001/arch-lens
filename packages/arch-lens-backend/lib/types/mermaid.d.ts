@@ -10,10 +10,11 @@ import type { ArchLensGraph } from './types.ts';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 /**
  * Aggregate code-index imports into package-level edges: package A → package B
- * when a source file of A imports a module that resolves to B (B's id is a
- * path segment of the import specifier, or B's entry imports land in A).
- * External modules (npm/python/java packages outside the workspace) are
- * dropped so the graph stays workspace-internal.
+ * when a source file of A imports a module that resolves to B. Resolution is
+ * the shared symbol-table resolver (symbols.ts), so relative paths, tsconfig
+ * path aliases and workspace package names all behave the same here as in the
+ * call graph. External modules (npm/python/java packages outside the
+ * workspace) are dropped so the graph stays workspace-internal.
  * @param index - code index result.
  * @returns package id → package ids it imports.
  */

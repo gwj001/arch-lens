@@ -29,17 +29,17 @@ export const FIGURE_SPECS = [
     {
         id: 'duties',
         cacheName: language => summariesCacheName(language),
-        build: env => summarizeDuties(env.ctx, env.fs, env.root, env.graph, env.language, env.policy),
+        build: env => summarizeDuties(env.ctx, env.fs, env.root, env.sessionId, env.graph, env.language, env.policy),
     },
     {
         id: 'concepts',
         cacheName: (language, methods) => conceptCacheName(language, methods === true),
-        build: (env, force) => conceptTree(env.ctx, env.fs, env.root, env.index, env.language, force, env.policy),
+        build: (env, force) => conceptTree(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, env.policy),
     },
     {
         id: 'core',
         cacheName: (language, methods) => coreCacheName(language, methods === true),
-        build: (env, force) => coreGraph(env.ctx, env.fs, env.root, env.index, env.language, force, env.policy),
+        build: (env, force) => coreGraph(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, env.policy),
     },
     {
         // 完整链（D5）：缓存(非 force)→文档时序节→共享档案 seqMessages→LLM 归纳。
@@ -47,19 +47,19 @@ export const FIGURE_SPECS = [
         id: 'seq',
         cacheName: (language, methods) => seqCacheName(language, methods === true),
         build: async (env, force) => {
-            const result = await resolveSequence(env.ctx, env.fs, env.root, env.index, env.language, env.policy, 'flow', false, force);
+            const result = await resolveSequence(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, env.policy, 'flow', false, force);
             return result ?? { error: 'sequence chain produced no usable data' };
         },
     },
     {
         id: 'flow-event',
         cacheName: (language, methods) => flowCacheName(language, 'event', methods === true),
-        build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.index, env.language, force, 'event', env.policy),
+        build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, 'event', env.policy),
     },
     {
         id: 'flow-pipeline',
         cacheName: (language, methods) => flowCacheName(language, 'pipeline', methods === true),
-        build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.index, env.language, force, 'pipeline', env.policy),
+        build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, 'pipeline', env.policy),
     },
     {
         // 完整链（D5）：缓存(非 force)→共享档案 events→LLM 归纳。
@@ -71,7 +71,7 @@ export const FIGURE_SPECS = [
                 if (cached !== null)
                     return cached;
             }
-            const profile = await ensureAnalysisProfile(env.ctx, env.fs, env.root, env.index, env.language, env.policy);
+            const profile = await ensureAnalysisProfile(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, env.policy);
             const events = profile.events;
             if (events !== undefined && events.length > 0) {
                 const factsVersion = await readFactVersion(env.fs, env.root);
@@ -89,7 +89,7 @@ export const FIGURE_SPECS = [
                         prior = stale;
                 }
             }
-            return writeStructuredCache(env.ctx, env.fs, env.root, env.index, env.language, 'interaction', env.policy, false, prior);
+            return writeStructuredCache(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, 'interaction', env.policy, false, prior);
         },
     },
 ];
@@ -233,6 +233,12 @@ export async function readIndexFacts(fs, root) {
     const envelope = await readRawCache(fs, target);
     if (envelope === null || envelope.v !== factsVersion) {
         return { error: '代码索引与当前事实版本不一致，请先点击「↻ 重新扫描」' };
+    }
+    // The provider stamps a payload schema revision; an older cache (written
+    // before the import-binding/export tables existed) has no `s` and must not
+    // be served to symbol resolution — ask for a rescan, which rebuilds it.
+    if (envelope.schema === undefined) {
+        return { error: '代码索引缓存版本过旧（缺少符号表），请先点击「↻ 重新扫描」' };
     }
     const index = envelope.data;
     if (index === undefined || !Array.isArray(index.packages) || index.packages.length === 0) {

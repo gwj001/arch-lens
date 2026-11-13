@@ -20,6 +20,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { DocGroundTruth, DocViolation } from './doc-hallucination.ts';
 import type { ArchLensConceptNode, ArchLensCoreGraph, ArchLensEventRow, ArchLensFlowResult, ArchLensGraph, ArchLensSequenceResult, DocChapterOutcome, DocChaptersOutcome, DocKind } from './types.ts';
@@ -125,13 +126,15 @@ export declare function chapterFigureBlocks(kind: DocKind, cache: FigureFactsCac
  * hallucination gate (one repair round) → envelope cache + landed file.
  * Faithful prose is the only prose that gets cached; a still-violating draft
  * lands with a warning but is NOT cached (the next round retries it).
+ * @param sessionId - session whose id identifies the chapter's LLM calls to
+ *   the provider.
  * @param priorMarkdown - phase 1 prior draft: a STALE chapter's markdown to
  *   revise instead of writing from scratch ('' = blank generation).
  * @param requires - phase 2 spine deps: figure-cache kinds this chapter
  *   embeds, recorded in the envelope for cascade invalidation.
  * @returns the chapter outcome.
  */
-export declare function generateDocChapter(ctx: Context, fs: FileSystem, root: string, kind: DocKind, language: string, facts: string, truth: DocGroundTruth, factsVersion: number, chapterDeps: string[], figureBlocks?: string, sandboxPolicy?: SandboxExecutionPolicy, priorMarkdown?: string, requires?: readonly string[]): Promise<DocChapterOutcome>;
+export declare function generateDocChapter(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, kind: DocKind, language: string, facts: string, truth: DocGroundTruth, factsVersion: number, chapterDeps: string[], figureBlocks?: string, sandboxPolicy?: SandboxExecutionPolicy, priorMarkdown?: string, requires?: readonly string[]): Promise<DocChapterOutcome>;
 /**
  * 「一键生成文档」 V1: the serial chapter loop. Fresh caches are skipped;
  * everything else regenerates with an independent envelope and independent
@@ -139,12 +142,14 @@ export declare function generateDocChapter(ctx: Context, fs: FileSystem, root: s
  * @param ctx - host context (llm services).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies every chapter's LLM calls to
+ *   the provider.
  * @param index - code index facts.
  * @param graph - scanned graph facts.
  * @param language - role language.
  * @param sandboxPolicy - session-scoped write policy.
  * @returns per-chapter outcomes, or a round-level error.
  */
-export declare function generateDocChapters(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, graph: ArchLensGraph, language: string, sandboxPolicy?: SandboxExecutionPolicy): Promise<DocChaptersOutcome>;
+export declare function generateDocChapters(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, graph: ArchLensGraph, language: string, sandboxPolicy?: SandboxExecutionPolicy): Promise<DocChaptersOutcome>;
 export {};
 //# sourceMappingURL=docchapter.d.ts.map

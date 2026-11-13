@@ -1,6 +1,7 @@
 import { Service } from "@deepseek-ai/cordis";
 import { unlink } from "node:fs/promises";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+import { SessionId } from "@deepseek-ai/dsh-session/types";
 import s from "@deepseek-ai/schemastery";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createHash } from "node:crypto";
@@ -1036,6 +1037,7 @@ async function readRawCache(fs, target) {
 		const requires = Array.isArray(parsed.requires) ? parsed.requires.filter((d) => typeof d === "string") : [];
 		return {
 			v: parsed.v,
+			...typeof parsed.s === "number" ? { schema: parsed.s } : {},
 			deps,
 			depsPresent: Array.isArray(parsed.deps),
 			requires,
@@ -1274,6 +1276,233 @@ function groupLabel(group) {
 	return group === "" ? "packages" : group;
 }
 //#endregion
+//#region packages/arch-lens-backend/src/symbols.ts
+/** Extension probes for a relative/aliased module specifier (import order). */
+const FILE_SUFFIXES = [
+	".ts",
+	".tsx",
+	".js",
+	".jsx",
+	".mjs",
+	".cjs"
+];
+/** Maximum re-export hops before giving up (a chain, not a graph walk). */
+const MAX_REEXPORT_DEPTH = 6;
+/** Normalize a path for map keys (`\` → `/`, strip `./` segments anywhere). */
+function normalizePath$1(path) {
+	return path.replace(/\\/g, "/").replace(/\/\.\//g, "/").replace(/^\.\//, "");
+}
+/**
+* Build the resolution tables from an index result.
+* @param index - the workspace code index.
+* @returns the symbol table (maps are always populated; aliases may be empty).
+*/
+function buildSymbolTable(index) {
+	const packageOfFile = /* @__PURE__ */ new Map();
+	const importsOfFile = /* @__PURE__ */ new Map();
+	const exportsOfFile = /* @__PURE__ */ new Map();
+	for (const pkg of index.packages) {
+		for (const entity of pkg.entities) packageOfFile.set(normalizePath$1(entity.file), pkg.id);
+		for (const imp of pkg.imports) {
+			const file = normalizePath$1(imp.from);
+			packageOfFile.set(file, pkg.id);
+			const list = importsOfFile.get(file);
+			if (list === void 0) importsOfFile.set(file, [imp]);
+			else list.push(imp);
+		}
+		for (const exp of pkg.exports ?? []) {
+			const file = normalizePath$1(exp.file);
+			packageOfFile.set(file, pkg.id);
+			const table = exportsOfFile.get(file);
+			if (table === void 0) exportsOfFile.set(file, /* @__PURE__ */ new Map([[exp.name, exp]]));
+			else if (!table.has(exp.name)) table.set(exp.name, exp);
+		}
+	}
+	return {
+		root: index.root,
+		packages: index.packages,
+		packageOfFile,
+		importsOfFile,
+		exportsOfFile,
+		pathAliases: index.pathAliases ?? {},
+		baseUrl: index.baseUrl ?? "."
+	};
+}
+/** Owning package of a relative file: table hit, else the package whose root prefixes it. */
+function packageOfPath(table, file) {
+	const known = table.packageOfFile.get(file);
+	if (known !== void 0) return known;
+	const absolute = `${table.root.replace(/\\/g, "/").replace(/\/$/, "")}/${file}`;
+	let best;
+	for (const pkg of table.packages) {
+		const base = pkg.path.replace(/\\/g, "/").replace(/\/$/, "");
+		if (absolute === base || absolute.startsWith(`${base}/`)) {
+			if (best === void 0 || base.length > best.length) best = {
+				id: pkg.id,
+				length: base.length
+			};
+		}
+	}
+	return best?.id;
+}
+/** Join a relative specifier onto a directory, collapsing `.` and `..` segments. */
+function joinPath(dir, spec) {
+	const out = [];
+	for (const part of `${dir}${spec}`.split("/")) {
+		if (part === "" || part === ".") continue;
+		if (part === "..") {
+			out.pop();
+			continue;
+		}
+		out.push(part);
+	}
+	return out.join("/");
+}
+/** Candidate relative paths a specifier may resolve to (file or index barrel). */
+function candidatesFor(spec, fromFile) {
+	const base = joinPath(fromFile.slice(0, fromFile.lastIndexOf("/") + 1), spec);
+	return [
+		base,
+		...FILE_SUFFIXES.map((extension) => `${base}${extension}`),
+		...FILE_SUFFIXES.map((extension) => `${base}/index${extension}`)
+	];
+}
+/** Whether a candidate names a file: a known indexed file, or one with a source extension. */
+function isFileCandidate(table, candidate) {
+	if (table.packageOfFile.has(candidate)) return true;
+	return FILE_SUFFIXES.some((extension) => candidate.endsWith(extension));
+}
+/** Substitute a tsconfig path pattern; null when the pattern does not match. */
+function substituteAlias(pattern, spec) {
+	const star = pattern.indexOf("*");
+	if (star === -1) return pattern === spec ? "" : null;
+	const prefix = pattern.slice(0, star);
+	const suffix = pattern.slice(star + 1);
+	if (!spec.startsWith(prefix) || !spec.endsWith(suffix) || spec.length < prefix.length + suffix.length) return null;
+	return spec.slice(prefix.length, spec.length - suffix.length);
+}
+/** Resolve a specifier to a package (and the file when it lands on one). */
+function resolveSpecifier(table, spec, fromFile) {
+	const raw = spec.replace(/\\/g, "/");
+	if (raw.startsWith(".")) {
+		for (const candidate of candidatesFor(raw, fromFile)) {
+			if (!isFileCandidate(table, candidate)) continue;
+			const pkg = packageOfPath(table, candidate);
+			if (pkg !== void 0) return {
+				pkg,
+				file: candidate
+			};
+		}
+		return;
+	}
+	const clean = normalizePath$1(raw);
+	const patterns = Object.keys(table.pathAliases).sort((a, b) => b.length - a.length);
+	for (const pattern of patterns) {
+		const matched = substituteAlias(pattern, clean);
+		if (matched === null) continue;
+		for (const target of table.pathAliases[pattern] ?? []) {
+			const substituted = normalizePath$1(target.replace("*", matched));
+			const candidateBase = normalizePath$1(`${table.baseUrl === "." ? "" : `${normalizePath$1(table.baseUrl)}/`}${substituted}`);
+			for (const candidate of [
+				candidateBase,
+				...FILE_SUFFIXES.map((extension) => `${candidateBase}${extension}`),
+				...FILE_SUFFIXES.map((extension) => `${candidateBase}/index${extension}`)
+			]) {
+				if (!isFileCandidate(table, candidate)) continue;
+				const pkg = packageOfPath(table, candidate);
+				if (pkg !== void 0) return {
+					pkg,
+					file: candidate
+				};
+			}
+		}
+	}
+	const stripped = clean.replace(/^@[^/]+\//, "");
+	const names = /* @__PURE__ */ new Set([
+		clean,
+		stripped,
+		clean.split("/").at(-1) ?? clean,
+		stripped.replace(/^dsh-/, "")
+	]);
+	for (const pkg of table.packages) {
+		if (!names.has(pkg.id)) continue;
+		const entry = pkg.entryFiles[0];
+		return entry === void 0 ? { pkg: pkg.id } : {
+			pkg: pkg.id,
+			file: normalizePath$1(entry)
+		};
+	}
+}
+/** Find the import edge that binds a local name in a file. */
+function importBindingOf(table, file, local) {
+	for (const imp of table.importsOfFile.get(file) ?? []) {
+		const binding = imp.bindings?.find((candidate) => candidate.local === local);
+		if (binding !== void 0) return {
+			imp,
+			imported: binding.imported
+		};
+		if (imp.bindings === void 0 && imp.names.includes(local)) return {
+			imp,
+			imported: local
+		};
+	}
+}
+/** Every `export *` edge of a file (fallback lookup when the name is not named). */
+function starExportsOf(table, file) {
+	return [...table.exportsOfFile.get(file)?.values() ?? []].filter((exp) => exp.fromModule !== void 0 && exp.fromName === "*");
+}
+/**
+* Follow one exported name to the file that declares it (through barrels and
+* `export { x } from` chains). Returns undefined when the chain leaves the
+* indexed workspace or loops.
+*/
+function followExport(table, file, name, depth, seen) {
+	if (file === void 0 || depth > MAX_REEXPORT_DEPTH) return void 0;
+	const key = `${file}\u0000${name}`;
+	if (seen.has(key)) return void 0;
+	seen.add(key);
+	const entry = table.exportsOfFile.get(file)?.get(name);
+	if (entry === void 0) {
+		for (const star of starExportsOf(table, file)) {
+			if (star.fromModule === void 0) continue;
+			const target = resolveSpecifier(table, star.fromModule, file);
+			if (target?.file === void 0) continue;
+			const forwarded = followExport(table, target.file, name, depth + 1, seen);
+			if (forwarded !== void 0) return forwarded;
+		}
+		return;
+	}
+	if (entry.fromModule === void 0) {
+		const pkg = packageOfPath(table, file);
+		return pkg === void 0 ? void 0 : {
+			pkg,
+			file
+		};
+	}
+	const target = resolveSpecifier(table, entry.fromModule, file);
+	if (target === void 0) return void 0;
+	const fromName = entry.fromName;
+	if (fromName === void 0 || fromName === "*" || target.file === void 0) return target;
+	return followExport(table, target.file, fromName, depth + 1, seen) ?? target;
+}
+/**
+* Resolve a call edge to the package that owns the callee.
+* @param table - symbol table for the workspace.
+* @param edge - one raw call edge from the index.
+* @returns the callee package id, or undefined when it cannot be linked.
+*/
+function resolveCallTarget(table, edge) {
+	const fromFile = normalizePath$1(edge.fromFile);
+	const callerPkg = packageOfPath(table, fromFile);
+	if (callerPkg === void 0) return void 0;
+	const bound = importBindingOf(table, fromFile, edge.root ?? edge.to);
+	if (bound === void 0) return void 0;
+	const target = resolveSpecifier(table, bound.imp.to, fromFile);
+	if (target === void 0) return void 0;
+	const resolved = bound.imported === "*" || target.file === void 0 ? target : followExport(table, target.file, bound.imported, 0, /* @__PURE__ */ new Set()) ?? target;
+	return resolved.pkg === callerPkg ? void 0 : resolved.pkg;
+}
+//#endregion
 //#region packages/arch-lens-backend/src/mermaid.ts
 /**
 * Mermaid diagram generation from the scanned workspace graph: a dependency
@@ -1308,43 +1537,23 @@ function scanGroupLabel(graph, group) {
 const ER_LINE_STYLE = "%%{init: {\"themeVariables\": {\"er\": {\"lineColor\": \"#b45309\", \"stroke\": \"#b45309\"}}}}%%";
 /**
 * Aggregate code-index imports into package-level edges: package A → package B
-* when a source file of A imports a module that resolves to B (B's id is a
-* path segment of the import specifier, or B's entry imports land in A).
-* External modules (npm/python/java packages outside the workspace) are
-* dropped so the graph stays workspace-internal.
+* when a source file of A imports a module that resolves to B. Resolution is
+* the shared symbol-table resolver (symbols.ts), so relative paths, tsconfig
+* path aliases and workspace package names all behave the same here as in the
+* call graph. External modules (npm/python/java packages outside the
+* workspace) are dropped so the graph stays workspace-internal.
 * @param index - code index result.
 * @returns package id → package ids it imports.
 */
 function importEdges(index) {
-	const byId = /* @__PURE__ */ new Map();
-	for (const pkg of index.packages) byId.set(pkg.id, pkg.id);
-	const prefixes = index.packages.map((pkg) => pkg.id);
+	const table = buildSymbolTable(index);
 	const edges = /* @__PURE__ */ new Map();
 	for (const pkg of index.packages) {
 		const targets = /* @__PURE__ */ new Set();
 		for (const imp of pkg.imports) {
-			const spec = imp.to;
-			if (spec.startsWith(".")) {
-				const resolved = [...imp.from.split("/").slice(0, -1), ...spec.split("/").filter((part) => part !== "." && part !== "..")].filter(Boolean);
-				for (const candidate of resolved.slice(1)) {
-					if (candidate === void 0) continue;
-					if (byId.has(candidate) || byId.has(candidate.replace(/^dsh-/, ""))) {
-						const id = candidate.replace(/^dsh-/, "");
-						targets.add(id);
-						break;
-					}
-				}
-				continue;
-			}
-			for (const id of prefixes) {
-				const parts = spec.split("/");
-				const normalized = parts.map((part) => part.replace(/^dsh-/, ""));
-				const first = parts[0];
-				if (normalized.includes(id) || first === id || first !== void 0 && first.startsWith(id)) {
-					targets.add(id);
-					break;
-				}
-			}
+			const target = resolveSpecifier(table, imp.to, normalizePath$1(imp.from));
+			if (target === void 0) continue;
+			targets.add(target.pkg);
 		}
 		if (targets.size > 0) edges.set(pkg.id, targets);
 	}
@@ -2055,6 +2264,21 @@ function indexSummary(index, options = {}) {
 	return lines.join("\n");
 }
 /**
+* Verify one streamed chunk of a direct provider call: a provider that ends
+* the stream with an error finish (missing credential, quota, transport,
+* routing rejection…) must surface as that error, never as a truncated or
+* empty result the caller mistakes for a model answer. Extracted so every
+* direct call site (this module's llmText, summarize.ts, progress.ts,
+* concept.ts) reports provider failures identically.
+* @param chunk - one chunk of the provider stream.
+* @throws Error carrying the provider failure message, or `ABORTED_MESSAGE`.
+*/
+function assertStreamChunk(chunk) {
+	if (chunk.type !== "finish") return;
+	if (chunk.reason.kind === "error" && chunk.reason.failure !== void 0) throw new Error(`llm call failed: ${chunk.reason.failure.message}`);
+	if (chunk.reason.kind === "aborted") throw new Error(ABORTED_MESSAGE);
+}
+/**
 * One LLM generation call with the standard config contract (shared with
 * flow.ts). The output cap is optional: omitted, the request inherits the
 * adapter's Config-owned default maxTokens instead of a local literal.
@@ -2067,13 +2291,17 @@ function indexSummary(index, options = {}) {
 * @param root - absolute workspace root the call is attributed to (per-root
 *   ledger; the resolved root of the chain that owns this generation).
 * @param prompt - the full prompt text.
+* @param sessionId - session whose id identifies this call to the provider.
+*   Routes that bill or reject per conversation require it (the opencode
+*   route answers an unidentified request with 400 MissingSessionID), so
+*   every host-side arch-lens generation passes the desk's target session.
 * @param temperature - sampling temperature.
 * @param maxTokens - optional output cap.
 * @param kind - accounting kind for llm-stats.ts.
 * @param signal - optional cancellation for this call.
 * @returns the model output text.
 */
-async function llmText(ctx, root, prompt, temperature, maxTokens, kind = "llm", signal) {
+async function llmText(ctx, root, sessionId, prompt, temperature, maxTokens, kind = "llm", signal) {
 	const llm = ctx.get("llm");
 	const defaultModel = ctx.get("agentDefaultModel");
 	if (llm === void 0 || defaultModel === void 0) throw new Error("llm or agentDefaultModel service missing");
@@ -2100,50 +2328,44 @@ async function llmText(ctx, root, prompt, temperature, maxTokens, kind = "llm", 
 	beginGenerationStage(signal, `LLM：${kind}`);
 	let textTail = "";
 	let reasoningTail = "";
-	for await (const chunk of prepared.stream({
-		provider: cfg.provider,
-		model: cfg.model,
-		...cfg.reasoningEffort === void 0 ? {} : { reasoningEffort: cfg.reasoningEffort },
-		...cfg.temperature === void 0 ? {} : { temperature: cfg.temperature },
-		...cfg.maxTokens === void 0 ? {} : { maxTokens: cfg.maxTokens },
-		...cfg.stop === void 0 ? {} : { stop: cfg.stop },
-		...signal === void 0 ? {} : { signal },
-		messages: [createUserMessage({
-			content: [{
-				type: "text",
-				text: prompt
-			}],
-			source: { kind: "user" }
-		})]
-	})) {
+	try {
+		for await (const chunk of prepared.stream({
+			provider: cfg.provider,
+			model: cfg.model,
+			...cfg.reasoningEffort === void 0 ? {} : { reasoningEffort: cfg.reasoningEffort },
+			...cfg.temperature === void 0 ? {} : { temperature: cfg.temperature },
+			...cfg.maxTokens === void 0 ? {} : { maxTokens: cfg.maxTokens },
+			...cfg.stop === void 0 ? {} : { stop: cfg.stop },
+			...sessionId === null ? {} : { sessionId },
+			...signal === void 0 ? {} : { signal },
+			messages: [createUserMessage({
+				content: [{
+					type: "text",
+					text: prompt
+				}],
+				source: { kind: "user" }
+			})]
+		})) {
+			if (signal?.aborted === true) throw new Error(ABORTED_MESSAGE);
+			chunkTypes.set(chunk.type, (chunkTypes.get(chunk.type) ?? 0) + 1);
+			if (chunk.type === "text-delta") {
+				out += chunk.text;
+				textTail = tailPreview(textTail, chunk.text);
+				reportGeneration(signal, out.length, textTail);
+			} else if (chunk.type === "reasoning-delta") {
+				reasoningTail = tailPreview(reasoningTail, chunk.text);
+				reportGeneration(signal, out.length, `🧠 ${reasoningTail}`);
+			}
+			if (chunk.type === "usage") usage = chunk.usage;
+			if (chunk.type === "finish") {
+				finishInfo = JSON.stringify(chunk.reason);
+				assertStreamChunk(chunk);
+			}
+		}
 		if (signal?.aborted === true) throw new Error(ABORTED_MESSAGE);
-		chunkTypes.set(chunk.type, (chunkTypes.get(chunk.type) ?? 0) + 1);
-		if (chunk.type === "text-delta") {
-			out += chunk.text;
-			textTail = tailPreview(textTail, chunk.text);
-			reportGeneration(signal, out.length, textTail);
-		} else if (chunk.type === "reasoning-delta") {
-			reasoningTail = tailPreview(reasoningTail, chunk.text);
-			reportGeneration(signal, out.length, `🧠 ${reasoningTail}`);
-		}
-		if (chunk.type === "usage") usage = chunk.usage;
-		if (chunk.type === "finish") {
-			finishInfo = JSON.stringify(chunk.reason);
-			if (chunk.reason.kind === "error" && chunk.reason.failure !== void 0) {
-				endGenerationStage(signal);
-				throw new Error(`llm call failed: ${chunk.reason.failure.message}`);
-			}
-			if (chunk.reason.kind === "aborted") {
-				endGenerationStage(signal);
-				throw new Error(ABORTED_MESSAGE);
-			}
-		}
-	}
-	if (signal?.aborted === true) {
+	} finally {
 		endGenerationStage(signal);
-		throw new Error(ABORTED_MESSAGE);
 	}
-	endGenerationStage(signal);
 	const text = out.trim();
 	if (text === "") console.warn(`[arch-lens] llmText returned empty text (provider=${cfg.provider}, model=${cfg.model}, temperature=${cfg.temperature}, maxTokens=${cfg.maxTokens ?? "default"}) chunks=${JSON.stringify([...chunkTypes])} finish=${finishInfo} — output budget may have been fully consumed by reasoning`);
 	recordLlmCall(root, kind, prompt, text, Date.now() - started, normalizeUsage(usage));
@@ -2186,6 +2408,7 @@ function seqInductionRules(index, language, summary) {
 * @param ctx - host context.
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies the call to the provider.
 * @param index - code index result.
 * @param language - role language.
 * @param kind - 'seq' or 'interaction'.
@@ -2196,14 +2419,14 @@ function seqInductionRules(index, language, summary) {
 *   non-empty ⇒ the induction revises the draft instead of starting blank.
 * @returns the parsed structured data, or an error.
 */
-async function writeStructuredCache(ctx, fs, root, index, language, kind, sandboxPolicy, methodLevel = false, prior = null) {
+async function writeStructuredCache(ctx, fs, root, sessionId, index, language, kind, sandboxPolicy, methodLevel = false, prior = null) {
 	try {
 		const summary = indexSummary(index, {
 			fields: { deps: false },
 			methods: methodLevel
 		});
 		const basePrompt = kind === "seq" ? seqInductionPrompt(index, language, summary) : `你是代码交互分析师。根据项目摘要归纳这个项目的【核心事件流】。\n输出语言：${language}。\n粒度要求：事件应是项目运作的核心事件流大类（如：事实构建、AI 图生成、缓存读写、进度通知、结果持久化），禁止把每个具体功能/remote 方法/接口拆成独立事件，同类调用合并为一条。\n每条事件必须写明「消费结果」：note 里说明消费者收到该事件/数据后执行什么动作、产生什么可观察效果（如"前端据此刷新时序图缓存"）。\n严格输出 JSON 数组：[{ "event": "...", "mode": "emit|waterfall|parallel|serial", "producers": ["..."], "consumers": ["..."], "note": "..." }]（5-8 条），不要其他内容。\n\n${summary}`;
-		const text = await llmText(ctx, root, prior !== null && prior.length > 0 ? priorRevisionPreamble(language) + `【上一版】\n${JSON.stringify(prior)}\n\n${basePrompt}` : basePrompt, .3, void 0, kind === "seq" ? "seq" : "events", generationSignal(root));
+		const text = await llmText(ctx, root, sessionId, prior !== null && prior.length > 0 ? priorRevisionPreamble(language) + `【上一版】\n${JSON.stringify(prior)}\n\n${basePrompt}` : basePrompt, .3, void 0, kind === "seq" ? "seq" : "events", generationSignal(root));
 		const start = text.indexOf("[");
 		const end = text.lastIndexOf("]");
 		if (start < 0 || end <= start) return { error: "structured generation returned no JSON array" };
@@ -2407,25 +2630,27 @@ function clearAnalysisProfileCache() {
 * @param ctx - host context (llm / agentDefaultModel services).
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies the profile's LLM calls to
+*   the provider.
 * @param index - code index result (summary source).
 * @param language - role language.
 * @param sandboxPolicy - session-scoped policy for the cache write.
 * @returns the profile (possibly with empty/missing fields).
 */
-async function ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy) {
+async function ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy) {
 	const key = `${root}\u0000${language}`;
 	const current = currentProfiles.get(key);
 	if (current !== void 0) return current;
 	const existing = inflight.get(key);
 	if (existing !== void 0) return existing;
-	const promise = resolveProfile(ctx, fs, root, index, language, sandboxPolicy).then((profile) => {
+	const promise = resolveProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy).then((profile) => {
 		currentProfiles.set(key, profile);
 		return profile;
 	});
 	inflight.set(key, promise);
 	return promise;
 }
-async function resolveProfile(ctx, fs, root, index, language, sandboxPolicy) {
+async function resolveProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy) {
 	const target = await fs.resolve(cacheName$5(language), { cwd: root }).catch(() => null);
 	const factsVersion = await readFactVersion(fs, root);
 	if (target !== null) {
@@ -2439,11 +2664,11 @@ async function resolveProfile(ctx, fs, root, index, language, sandboxPolicy) {
 		}
 	}
 	debug("[arch-lens] analysis: generating shared profile (2 serial LLM calls)");
-	const structure = await generateStructure(ctx, index, language, {
+	const structure = await generateStructure(ctx, index, sessionId, language, {
 		core: true,
 		concept: true
 	}, generationSignal(root));
-	const figures = structure.coreIds !== void 0 && structure.coreIds.length >= MIN_CORE_IDS ? await generateFigures(ctx, index, structure.coreIds, language, {
+	const figures = structure.coreIds !== void 0 && structure.coreIds.length >= MIN_CORE_IDS ? await generateFigures(ctx, index, sessionId, structure.coreIds, language, {
 		flow: true,
 		seq: true,
 		events: true
@@ -2633,19 +2858,20 @@ function sanitizeEvents(raw) {
 * wants both; a per-tab regenerate wants exactly one.
 * @param ctx - host context.
 * @param index - code index result.
+* @param sessionId - session whose id identifies the call to the provider.
 * @param language - role language.
 * @param want - which structure fields to ask for.
 * @param signal - optional cancellation (⏹ 终止).
 * @returns the requested fields (absent = the model produced none).
 */
-async function generateStructure(ctx, index, language, want, signal) {
+async function generateStructure(ctx, index, sessionId, language, want, signal) {
 	try {
 		const items = [];
 		if (want.core) items.push("  \"coreIds\": [\"构成项目核心流程的包 id，4-25 个，只能从摘要出现过的 id 中选，不要编造\"]");
 		if (want.concept) items.push("  \"conceptTree\": [{ \"name\": \"...\", \"desc\": \"...\", \"inside\": \"...\", \"children\": [] }]");
 		const prompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包 id / 语言 / 顶层实体 / 入口文件）。\n请完成以下任务，严格输出一个 JSON 对象，不要输出其他内容：\n{\n${items.join(",\n")}\n}\n` + (want.concept ? `conceptTree 要求：归纳项目「是怎么运作的」的运行核心概念（如入口、调度/主循环、能力模块、数据层、外部接口等，按项目实际归纳，不要生搬硬套），组织成层级树，最多 ${MAX_ROOT_CONCEPTS} 个根节点、深度最多 ${MAX_CONCEPT_DEPTH} 层。\n` : "") + `输出语言：${language}。\n\n项目摘要：\n${indexSummary(index, { fields: { deps: false } })}`;
 		const kind = want.core && want.concept ? "analysis-structure" : want.core ? "analysis-core" : "analysis-concept";
-		const parsed = parseProfileObject(await llmText(ctx, index.root, prompt, .3, void 0, kind, signal));
+		const parsed = parseProfileObject(await llmText(ctx, index.root, sessionId, prompt, .3, void 0, kind, signal));
 		if (parsed === null) return {};
 		const result = {};
 		if (want.core) {
@@ -2670,13 +2896,14 @@ async function generateStructure(ctx, index, language, want, signal) {
 * them as a map, so switching angles never costs another LLM call.
 * @param ctx - host context.
 * @param index - code index result.
+* @param sessionId - session whose id identifies the call to the provider.
 * @param coreIds - the profile's validated core ids (endpoint constraint).
 * @param language - role language.
 * @param want - which figure fields to ask for.
 * @param signal - optional cancellation (⏹ 终止).
 * @returns the requested fields (absent = the model produced none).
 */
-async function generateFigures(ctx, index, coreIds, language, want, signal) {
+async function generateFigures(ctx, index, sessionId, coreIds, language, want, signal) {
 	try {
 		const items = [];
 		if (want.flow) items.push("  \"flow\": { \"event\": { \"title\": \"事件驱动流程标题\", \"mermaid\": \"flowchart TD\\n...\" }, \"pipeline\": { \"title\": \"数据管道流程标题\", \"mermaid\": \"flowchart TD\\n...\" } }");
@@ -2695,7 +2922,7 @@ async function generateFigures(ctx, index, coreIds, language, want, signal) {
 			packages: coreIds,
 			fields: { deps: false }
 		})}`;
-		const parsed = parseProfileObject(await llmText(ctx, index.root, prompt, .3, void 0, "analysis-figures", signal));
+		const parsed = parseProfileObject(await llmText(ctx, index.root, sessionId, prompt, .3, void 0, "analysis-figures", signal));
 		if (parsed === null) return {};
 		const result = {};
 		if (want.flow) {
@@ -2739,18 +2966,20 @@ async function generateFigures(ctx, index, coreIds, language, want, signal) {
 * @param ctx - host context.
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies the regeneration's LLM calls
+*   to the provider.
 * @param index - code index result.
 * @param language - role language.
 * @param kind - the profile field to regenerate.
 * @param sandboxPolicy - session-scoped policy for the cache write.
 * @returns the updated profile.
 */
-async function regenerateProfileField(ctx, fs, root, index, language, kind, sandboxPolicy) {
+async function regenerateProfileField(ctx, fs, root, sessionId, index, language, kind, sandboxPolicy) {
 	const key = `${root}\u0000${language}`;
 	const next = (mutations.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
-		const updated = { ...await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy) };
+		const updated = { ...await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy) };
 		if (kind === "core" || kind === "concept") {
-			const structure = await generateStructure(ctx, index, language, {
+			const structure = await generateStructure(ctx, index, sessionId, language, {
 				core: kind === "core",
 				concept: kind === "concept"
 			}, generationSignal(root));
@@ -2766,7 +2995,7 @@ async function regenerateProfileField(ctx, fs, root, index, language, kind, sand
 				updated.conceptTree = structure.conceptTree;
 			}
 		} else {
-			const figures = await generateFigures(ctx, index, updated.coreIds, language, {
+			const figures = await generateFigures(ctx, index, sessionId, updated.coreIds, language, {
 				flow: kind === "flow",
 				seq: kind === "seq",
 				events: kind === "events"
@@ -2846,71 +3075,24 @@ const ENTRY_CITES = 2;
 function buildSequenceFromCalls(index, language) {
 	const calls = index.calls;
 	if (calls === void 0 || calls.length === 0) return null;
-	const fileToPkg = /* @__PURE__ */ new Map();
-	for (const pkg of index.packages) {
-		for (const entity of pkg.entities) fileToPkg.set(norm$1(entity.file), pkg.id);
-		for (const imp of pkg.imports) fileToPkg.set(norm$1(imp.from), pkg.id);
-	}
-	const fileImports = /* @__PURE__ */ new Map();
-	for (const pkg of index.packages) for (const imp of pkg.imports) {
-		const list = fileImports.get(norm$1(imp.from)) ?? [];
-		list.push({
-			to: imp.to,
-			names: imp.names
-		});
-		fileImports.set(norm$1(imp.from), list);
-	}
-	const resolveModule = (spec, fromFile) => {
-		if (spec.startsWith("./") || spec.startsWith("../")) {
-			const dir = fromFile.slice(0, fromFile.lastIndexOf("/") + 1);
-			const candidates = [
-				dir + spec,
-				`${dir}${spec}.ts`,
-				`${dir}${spec}.tsx`,
-				`${dir}${spec}.js`,
-				`${dir}${spec}/index.ts`,
-				`${dir}${spec}/index.tsx`,
-				`${dir}${spec}/index.js`
-			];
-			for (const candidate of candidates) {
-				const pkg = fileToPkg.get(norm$1(candidate));
-				if (pkg !== void 0) return pkg;
-			}
-			return;
-		}
-		const stripped = spec.replace(/^@[^/]+\//, "");
-		const candidates = /* @__PURE__ */ new Set([
-			spec,
-			stripped,
-			spec.split("/").at(-1) ?? spec,
-			stripped.replace(/^dsh-/, "")
-		]);
-		for (const pkg of index.packages) if (candidates.has(pkg.id)) return pkg.id;
-	};
+	const table = buildSymbolTable(index);
 	const edges = /* @__PURE__ */ new Map();
 	for (const edge of calls) {
-		if (isTestFile$1(norm$1(edge.fromFile))) continue;
-		const callerPkg = fileToPkg.get(norm$1(edge.fromFile));
+		const fromFile = normalizePath$1(edge.fromFile);
+		if (isTestFile$1(fromFile)) continue;
+		const callerPkg = packageOfPath(table, fromFile);
 		if (callerPkg === void 0) continue;
-		const imports = fileImports.get(norm$1(edge.fromFile)) ?? [];
-		const binding = edge.root ?? edge.to;
-		let module;
-		for (const imp of imports) if (imp.names.includes(binding)) {
-			module = imp.to;
-			break;
-		}
-		if (module === void 0) continue;
-		const calleePkg = resolveModule(module, norm$1(edge.fromFile));
-		if (calleePkg === void 0 || calleePkg === callerPkg) continue;
+		const calleePkg = resolveCallTarget(table, edge);
+		if (calleePkg === void 0) continue;
 		const key = `${callerPkg}\u0000${calleePkg}`;
 		const existing = edges.get(key);
 		if (existing !== void 0) {
 			existing.syms.add(edge.to);
-			if (existing.file === void 0) existing.file = norm$1(edge.fromFile);
+			if (existing.file === void 0) existing.file = fromFile;
 		} else edges.set(key, {
 			to: calleePkg,
 			syms: /* @__PURE__ */ new Set([edge.to]),
-			file: norm$1(edge.fromFile)
+			file: fromFile
 		});
 	}
 	if (edges.size === 0) return null;
@@ -3207,6 +3389,8 @@ async function readSequence(fs, root, language, methods = false) {
 * @param ctx - host context (llm services for the fallback stage).
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies the induction's LLM calls to
+*   the provider.
 * @param index - code index result (raw call edges for stage 1).
 * @param language - role language.
 * @param sandboxPolicy - session-scoped policy for cache writes.
@@ -3218,7 +3402,7 @@ async function readSequence(fs, root, language, methods = false) {
 *   registry's unified force semantic; doc/profile/LLM stages still write).
 * @returns the figure, or null when no stage produced usable data.
 */
-async function resolveSequence(ctx, fs, root, index, language, sandboxPolicy, prefer = "code", methodLevel = false, force = false) {
+async function resolveSequence(ctx, fs, root, sessionId, index, language, sandboxPolicy, prefer = "code", methodLevel = false, force = false) {
 	debug(`[arch-lens] resolveSequence: prefer=${prefer} force=${force} calls=${index.calls?.length ?? 0} packages=${index.packages.length}`);
 	if (prefer === "code") {
 		const fromCalls = buildSequenceFromCalls(index, language);
@@ -3244,7 +3428,7 @@ async function resolveSequence(ctx, fs, root, index, language, sandboxPolicy, pr
 		return fromDoc;
 	}
 	if (!methodLevel) {
-		const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy);
+		const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy);
 		if (profile.seqMessages !== void 0 && profile.seqMessages.length >= MIN_MESSAGES) {
 			const idSet = new Set(profile.coreIds);
 			const messages = profile.seqMessages.filter((message) => idSet.has(message.from) && idSet.has(message.to) && message.from !== message.to && message.label !== "");
@@ -3269,7 +3453,7 @@ async function resolveSequence(ctx, fs, root, index, language, sandboxPolicy, pr
 			else if (typeof stale === "object" && stale !== null && Array.isArray(stale.messages)) priorMessages = stale.messages;
 		}
 	}
-	const generated = await writeStructuredCache(ctx, fs, root, index, language, "seq", sandboxPolicy, methodLevel, priorMessages);
+	const generated = await writeStructuredCache(ctx, fs, root, sessionId, index, language, "seq", sandboxPolicy, methodLevel, priorMessages);
 	if (Array.isArray(generated) && generated.length > 0) return {
 		source: "flow",
 		messages: generated
@@ -3647,6 +3831,7 @@ function extractTreeFromText(text, docPath, root) {
 * is the role language; the tree is bounded to keep the request small.
 * @param ctx - host context.
 * @param index - code index result.
+* @param sessionId - session whose id identifies the call to the provider.
 * @param language - role language.
 * @param signal - optional cancellation (⏹ 终止).
 * @param methods - 🔬 方法级: append per-class method names so concept
@@ -3658,7 +3843,7 @@ function extractTreeFromText(text, docPath, root) {
 *   conclusion; code facts stay authoritative. '' = no claims available.
 * @returns the induced tree (empty on failure).
 */
-async function generateFromFlow(ctx, index, language, signal, methods = false, prior = null, claims = "") {
+async function generateFromFlow(ctx, index, sessionId, language, signal, methods = false, prior = null, claims = "") {
 	const llm = ctx.get("llm");
 	const defaultModel = ctx.get("agentDefaultModel");
 	if (llm === void 0 || defaultModel === void 0) return [];
@@ -3689,38 +3874,37 @@ async function generateFromFlow(ctx, index, language, signal, methods = false, p
 		let usage;
 		beginGenerationStage(signal, "LLM：concept");
 		let textTail = "";
-		for await (const chunk of prepared.stream({
-			provider: cfg.provider,
-			model: cfg.model,
-			...cfg.reasoningEffort === void 0 ? {} : { reasoningEffort: cfg.reasoningEffort },
-			...cfg.temperature === void 0 ? {} : { temperature: cfg.temperature },
-			...cfg.maxTokens === void 0 ? {} : { maxTokens: cfg.maxTokens },
-			...cfg.stop === void 0 ? {} : { stop: cfg.stop },
-			...signal === void 0 ? {} : { signal },
-			messages: [createUserMessage({
-				content: [{
-					type: "text",
-					text: prompt
-				}],
-				source: { kind: "user" }
-			})]
-		})) {
-			if (signal?.aborted === true) {
-				endGenerationStage(signal);
-				throw new Error(ABORTED_MESSAGE);
+		try {
+			for await (const chunk of prepared.stream({
+				provider: cfg.provider,
+				model: cfg.model,
+				...cfg.reasoningEffort === void 0 ? {} : { reasoningEffort: cfg.reasoningEffort },
+				...cfg.temperature === void 0 ? {} : { temperature: cfg.temperature },
+				...cfg.maxTokens === void 0 ? {} : { maxTokens: cfg.maxTokens },
+				...cfg.stop === void 0 ? {} : { stop: cfg.stop },
+				...sessionId === null ? {} : { sessionId },
+				...signal === void 0 ? {} : { signal },
+				messages: [createUserMessage({
+					content: [{
+						type: "text",
+						text: prompt
+					}],
+					source: { kind: "user" }
+				})]
+			})) {
+				if (signal?.aborted === true) throw new Error(ABORTED_MESSAGE);
+				assertStreamChunk(chunk);
+				if (chunk.type === "text-delta") {
+					out += chunk.text;
+					textTail = tailPreview(textTail, chunk.text);
+					reportGeneration(signal, out.length, textTail);
+				}
+				if (chunk.type === "usage") usage = chunk.usage;
 			}
-			if (chunk.type === "text-delta") {
-				out += chunk.text;
-				textTail = tailPreview(textTail, chunk.text);
-				reportGeneration(signal, out.length, textTail);
-			}
-			if (chunk.type === "usage") usage = chunk.usage;
-		}
-		if (signal?.aborted === true) {
+			if (signal?.aborted === true) throw new Error(ABORTED_MESSAGE);
+		} finally {
 			endGenerationStage(signal);
-			throw new Error(ABORTED_MESSAGE);
 		}
-		endGenerationStage(signal);
 		recordLlmCall(index.root, "concept", prompt, out, Date.now() - started, normalizeUsage(usage));
 		const start = out.indexOf("[");
 		const end = out.lastIndexOf("]");
@@ -3774,6 +3958,8 @@ async function readConceptTree(fs, root, language, methods = false) {
 * @param ctx - host context.
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies the LLM calls of this chain
+*   to the provider.
 * @param index - code index result (for the flow fallback).
 * @param language - role language.
 * @param force - regenerate even when cached.
@@ -3782,7 +3968,7 @@ async function readConceptTree(fs, root, language, methods = false) {
 *   induce from the method-level summary (methods + call edges).
 * @returns the concept tree, or an error result.
 */
-async function conceptTree(ctx, fs, root, index, language, force, sandboxPolicy, methods = false) {
+async function conceptTree(ctx, fs, root, sessionId, index, language, force, sandboxPolicy, methods = false) {
 	const cacheTarget = await fs.resolve(cacheName$3(language, methods), { cwd: root }).catch(() => null);
 	const factsVersion = await readFactVersion(fs, root);
 	if (!force && cacheTarget !== null) {
@@ -3811,7 +3997,7 @@ async function conceptTree(ctx, fs, root, index, language, force, sandboxPolicy,
 	const claims = await collectClaimOutlines(fs, root, language);
 	if (claims !== "") debug("[arch-lens] concept: claim docs → induction");
 	if (!methods && claims === "") {
-		const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy);
+		const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy);
 		if (profile.conceptTree !== void 0 && profile.conceptTree.length > 0) {
 			debug("[arch-lens] concept: shared analysis profile");
 			await writeCache(profile.conceptTree);
@@ -3824,7 +4010,7 @@ async function conceptTree(ctx, fs, root, index, language, force, sandboxPolicy,
 		const stale = await readStalePrior(fs, cacheTarget, factsVersion);
 		if (stale !== null && Array.isArray(stale) && stale.length > 0) prior = stale;
 	}
-	const tree = await generateFromFlow(ctx, index, language, generationSignal(root), methods, prior, claims);
+	const tree = await generateFromFlow(ctx, index, sessionId, language, generationSignal(root), methods, prior, claims);
 	if (tree.length === 0) return { error: "concept generation failed: no doc and LLM flow generation returned nothing" };
 	await writeCache(tree);
 	return tree;
@@ -3931,13 +4117,14 @@ function extractMermaid(out) {
 * the evidence is the doc's own text.
 * @param ctx - host context.
 * @param root - absolute workspace root (per-root LLM ledger attribution).
+* @param sessionId - session whose id identifies the call to the provider.
 * @param pseudo - the doc's pseudo-code flow block.
 * @param language - role language.
 * @param signal - optional cancellation (⏹ 终止).
 * @returns mermaid flowchart source ('' on failure).
 */
-async function transcodeFlow(ctx, root, pseudo, language, signal) {
-	return extractMermaid(await llmText(ctx, root, `你是流程图转换器。把下面的流程伪代码块转换成 Mermaid flowchart：
+async function transcodeFlow(ctx, root, sessionId, pseudo, language, signal) {
+	return extractMermaid(await llmText(ctx, root, sessionId, `你是流程图转换器。把下面的流程伪代码块转换成 Mermaid flowchart：
 - 只转换表示形式，不增删任何步骤、分支、顺序或语义；
 - 节点 label 保留原文术语（不翻译）；分支条件作为边的 label；
 - 输出语言：${language}（仅用于必要的中文说明，节点术语保持原文）；\n- 严格只输出 mermaid 源码（flowchart TD 开头），不要代码块围栏，不要任何解释。\n\n流程块：\n${pseudo}`, .2, void 0, "flow-transcode", signal));
@@ -3949,6 +4136,7 @@ async function transcodeFlow(ctx, root, pseudo, language, signal) {
 * or pipeline (data-product flow). Result is `source: 'flow'` (non-authoritative).
 * @param ctx - host context.
 * @param index - code index result.
+* @param sessionId - session whose id identifies the call to the provider.
 * @param language - role language.
 * @param angle - flow generation viewpoint.
 * @param signal - optional cancellation (⏹ 终止).
@@ -3958,14 +4146,14 @@ async function transcodeFlow(ctx, root, pseudo, language, signal) {
 *   the induction revises that draft instead of starting blank.
 * @returns the induced flow, or null on failure.
 */
-async function generateFlowFromCode(ctx, index, language, angle = "event", signal, methods = false, prior = null) {
+async function generateFlowFromCode(ctx, index, sessionId, language, angle = "event", signal, methods = false, prior = null) {
 	try {
 		const basePrompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包/依赖/实体/入口${methods ? "/方法/真实调用边" : ""}）。\n请以「${FLOW_ANGLE_LABEL[angle]}」视角归纳一张可学习的核心流程图。\n` + flowAngleRules(angle) + (methods ? `- 已开启🔬方法级：节点第二行尽量引用真实方法名/文件（如 \`N["解析配置<br/>（parseConfig，config.ts:41）"]\`），只使用摘要中列出的方法名与调用边；\n` : "") + `输出语言：${language}。\n严格输出 JSON：{"title": "流程标题", "mermaid": "flowchart TD\\n..."}，mermaid 字段是完整 mermaid flowchart 源码（flowchart TD 开头，不要代码块围栏），不要输出其他内容。\n\n项目摘要：\n${indexSummary(index, {
 			fields: { deps: false },
 			methods
 		})}`;
 		const prompt = prior !== null && prior.mermaid !== "" ? priorRevisionPreamble(language) + `【上一版流程图】\n标题：${prior.title}\nmermaid：\n${prior.mermaid}\n\n${basePrompt}` : basePrompt;
-		const out = await llmText(ctx, index.root, prompt, .3, void 0, "flow", signal);
+		const out = await llmText(ctx, index.root, sessionId, prompt, .3, void 0, "flow", signal);
 		const start = out.indexOf("{");
 		const end = out.lastIndexOf("}");
 		if (start < 0 || end <= start) return null;
@@ -4019,6 +4207,8 @@ async function readFlow(fs, root, language, angle = "event", methods = false) {
 * @param ctx - host context.
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies every LLM call of this chain
+*   to the provider.
 * @param index - code index result (for the induction fallback).
 * @param language - role language.
 * @param force - regenerate even when cached.
@@ -4029,7 +4219,7 @@ async function readFlow(fs, root, language, angle = "event", methods = false) {
 *   entity and method diagrams never collide.
 * @returns the flow diagram, or an error result.
 */
-async function flowDiagram(ctx, fs, root, index, language, force, angle = "event", sandboxPolicy, methods = false) {
+async function flowDiagram(ctx, fs, root, sessionId, index, language, force, angle = "event", sandboxPolicy, methods = false) {
 	const cacheTarget = await fs.resolve(cacheName$2(language, angle, methods), { cwd: root }).catch(() => null);
 	const factsVersion = await readFactVersion(fs, root);
 	if (!force && cacheTarget !== null) {
@@ -4064,7 +4254,7 @@ async function flowDiagram(ctx, fs, root, index, language, force, angle = "event
 			return result;
 		}
 		if (block.pseudo !== void 0) {
-			const mermaid = await transcodeFlow(ctx, root, block.pseudo, language, generationSignal(root));
+			const mermaid = await transcodeFlow(ctx, root, sessionId, block.pseudo, language, generationSignal(root));
 			if (mermaid !== "") {
 				const result = {
 					title: block.title,
@@ -4080,7 +4270,7 @@ async function flowDiagram(ctx, fs, root, index, language, force, angle = "event
 		break;
 	}
 	if (!methods) {
-		const profileFlow = (await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy)).flow?.[angle];
+		const profileFlow = (await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy)).flow?.[angle];
 		if (profileFlow !== void 0 && profileFlow.mermaid !== "") {
 			debug(`[arch-lens] flow: shared analysis profile (angle=${angle})`);
 			const result = {
@@ -4099,7 +4289,7 @@ async function flowDiagram(ctx, fs, root, index, language, force, angle = "event
 		const stale = await readStalePrior(fs, cacheTarget, factsVersion);
 		if (stale !== null && typeof stale === "object" && typeof stale.mermaid === "string" && stale.mermaid !== "") prior = stale;
 	}
-	const induced = await generateFlowFromCode(ctx, index, language, angle, generationSignal(root), methods, prior);
+	const induced = await generateFlowFromCode(ctx, index, sessionId, language, angle, generationSignal(root), methods, prior);
 	if (induced === null) return { error: "flow generation failed: no doc flow block and LLM induction returned nothing" };
 	await writeCache(induced);
 	return induced;
@@ -4166,13 +4356,13 @@ function extractCoreJson(text) {
 /** LLM pick: return the ids the model selects from the index summary.
 * `priorIds` (phase 1) seeds revision with the stale selection — validateIds
 * drops anything the new index no longer contains, so anchoring is bounded. */
-async function llmPick(ctx, index, language, signal, methods = false, priorIds = []) {
+async function llmPick(ctx, index, sessionId, language, signal, methods = false, priorIds = []) {
 	const priorLine = priorIds.length > 0 ? `上一版核心包（依据旧事实选出，仅作参照：保留仍成立的、删去摘要中已不存在的、补上新事实需要的）：${priorIds.join("、")}\n` : "";
 	const prompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包 id / 语言 / 顶层实体 / 入口文件${methods ? "/方法/真实调用边" : ""}）。\n请从摘要中选出构成这个项目核心流程的 ${MIN_CORE}-${MAX_CORE} 个核心包 id（如启动、请求处理、主循环涉及的关键包）。\n` + priorLine + `只能使用摘要中出现的包 id，不要编造。\n输出语言：${language}。\n严格按以下格式输出，不要输出其他内容：\n{"core": ["id1", "id2", ...]}\n\n项目摘要：\n${indexSummary(index, {
 		fields: { deps: false },
 		methods
 	})}`;
-	return validateIds(index, extractCoreJson(await llmText(ctx, index.root, prompt, .3, void 0, "core", signal)));
+	return validateIds(index, extractCoreJson(await llmText(ctx, index.root, sessionId, prompt, .3, void 0, "core", signal)));
 }
 /**
 * READ-ONLY core selection: serve the versioned cache when its facts version
@@ -4203,12 +4393,14 @@ async function readCore(fs, root, language, methods = false) {
 * @param ctx - host context.
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies the LLM calls of this chain
+*   to the provider.
 * @param index - code index result.
 * @param language - role language.
 * @param force - regenerate even when cached.
 * @returns the core selection, or an error result.
 */
-async function coreGraph(ctx, fs, root, index, language, force, sandboxPolicy, methods = false) {
+async function coreGraph(ctx, fs, root, sessionId, index, language, force, sandboxPolicy, methods = false) {
 	const cacheTarget = await fs.resolve(cacheName$1(language, methods), { cwd: root }).catch(() => null);
 	const factsVersion = await readFactVersion(fs, root);
 	if (!force && cacheTarget !== null) {
@@ -4238,7 +4430,7 @@ async function coreGraph(ctx, fs, root, index, language, force, sandboxPolicy, m
 	}
 	if (totalPackages === 0) return { error: "core selection failed: the code index contains no packages" };
 	if (!methods) {
-		const profileIds = validateIds(index, (await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy)).coreIds);
+		const profileIds = validateIds(index, (await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy)).coreIds);
 		if (profileIds.length >= MIN_CORE) {
 			debug("[arch-lens] core: shared analysis profile");
 			const result = {
@@ -4256,7 +4448,7 @@ async function coreGraph(ctx, fs, root, index, language, force, sandboxPolicy, m
 	}
 	let ids = [];
 	try {
-		ids = await llmPick(ctx, index, language, generationSignal(root), methods, priorIds);
+		ids = await llmPick(ctx, index, sessionId, language, generationSignal(root), methods, priorIds);
 	} catch (error) {
 		console.warn(`[arch-lens] core: LLM pick failed: ${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -4290,34 +4482,34 @@ const FIGURE_SPECS = [
 	{
 		id: "duties",
 		cacheName: (language) => summariesCacheName(language),
-		build: (env) => summarizeDuties(env.ctx, env.fs, env.root, env.graph, env.language, env.policy)
+		build: (env) => summarizeDuties(env.ctx, env.fs, env.root, env.sessionId, env.graph, env.language, env.policy)
 	},
 	{
 		id: "concepts",
 		cacheName: (language, methods) => conceptCacheName(language, methods === true),
-		build: (env, force) => conceptTree(env.ctx, env.fs, env.root, env.index, env.language, force, env.policy)
+		build: (env, force) => conceptTree(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, env.policy)
 	},
 	{
 		id: "core",
 		cacheName: (language, methods) => coreCacheName(language, methods === true),
-		build: (env, force) => coreGraph(env.ctx, env.fs, env.root, env.index, env.language, force, env.policy)
+		build: (env, force) => coreGraph(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, env.policy)
 	},
 	{
 		id: "seq",
 		cacheName: (language, methods) => seqCacheName(language, methods === true),
 		build: async (env, force) => {
-			return await resolveSequence(env.ctx, env.fs, env.root, env.index, env.language, env.policy, "flow", false, force) ?? { error: "sequence chain produced no usable data" };
+			return await resolveSequence(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, env.policy, "flow", false, force) ?? { error: "sequence chain produced no usable data" };
 		}
 	},
 	{
 		id: "flow-event",
 		cacheName: (language, methods) => flowCacheName(language, "event", methods === true),
-		build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.index, env.language, force, "event", env.policy)
+		build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, "event", env.policy)
 	},
 	{
 		id: "flow-pipeline",
 		cacheName: (language, methods) => flowCacheName(language, "pipeline", methods === true),
-		build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.index, env.language, force, "pipeline", env.policy)
+		build: (env, force) => flowDiagram(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, force, "pipeline", env.policy)
 	},
 	{
 		id: "interaction",
@@ -4327,7 +4519,7 @@ const FIGURE_SPECS = [
 				const cached = await readStructuredCache(env.fs, env.root, env.language, "interaction");
 				if (cached !== null) return cached;
 			}
-			const events = (await ensureAnalysisProfile(env.ctx, env.fs, env.root, env.index, env.language, env.policy)).events;
+			const events = (await ensureAnalysisProfile(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, env.policy)).events;
 			if (events !== void 0 && events.length > 0) {
 				const factsVersion = await readFactVersion(env.fs, env.root);
 				await writeFigure(env.fs, env.root, "interaction", env.language, factsVersion, events, {
@@ -4344,7 +4536,7 @@ const FIGURE_SPECS = [
 					if (Array.isArray(stale)) prior = stale;
 				}
 			}
-			return writeStructuredCache(env.ctx, env.fs, env.root, env.index, env.language, "interaction", env.policy, false, prior);
+			return writeStructuredCache(env.ctx, env.fs, env.root, env.sessionId, env.index, env.language, "interaction", env.policy, false, prior);
 		}
 	}
 ];
@@ -4446,6 +4638,7 @@ async function readIndexFacts(fs, root) {
 	if (target === null) return { error: "找不到代码索引缓存，请先点击「↻ 重新扫描」" };
 	const envelope = await readRawCache(fs, target);
 	if (envelope === null || envelope.v !== factsVersion) return { error: "代码索引与当前事实版本不一致，请先点击「↻ 重新扫描」" };
+	if (envelope.schema === void 0) return { error: "代码索引缓存版本过旧（缺少符号表），请先点击「↻ 重新扫描」" };
 	const index = envelope.data;
 	if (index === void 0 || !Array.isArray(index.packages) || index.packages.length === 0) return { error: "代码索引为空，请先点击「↻ 重新扫描」" };
 	return { index };
@@ -4545,11 +4738,12 @@ async function readDutySummaries(fs, root, language) {
 * @param ctx - host context carrying llm and agentDefaultModel services.
 * @param fs - the filesystem service.
 * @param root - absolute workspace root.
+* @param sessionId - session whose id identifies the call to the provider.
 * @param graph - scanned graph.
 * @param language - role language for the summaries (default '中文').
 * @returns id → summary map, or an error result.
 */
-async function summarizeDuties(ctx, fs, root, graph, language, sandboxPolicy) {
+async function summarizeDuties(ctx, fs, root, sessionId, graph, language, sandboxPolicy) {
 	const target = await fs.resolve(cacheName(language), { cwd: root }).catch(() => null);
 	let cached = {};
 	if (target !== null) {
@@ -4590,38 +4784,37 @@ async function summarizeDuties(ctx, fs, root, graph, language, sandboxPolicy) {
 			let usage;
 			beginGenerationStage(signal, "LLM：duties");
 			let textTail = "";
-			for await (const chunk of prepared.stream({
-				provider: cfg.provider,
-				model: cfg.model,
-				...cfg.reasoningEffort === void 0 ? {} : { reasoningEffort: cfg.reasoningEffort },
-				...cfg.temperature === void 0 ? {} : { temperature: cfg.temperature },
-				...cfg.maxTokens === void 0 ? {} : { maxTokens: cfg.maxTokens },
-				...cfg.stop === void 0 ? {} : { stop: cfg.stop },
-				...signal.aborted ? {} : { signal },
-				messages: [createUserMessage({
-					content: [{
-						type: "text",
-						text: prompt
-					}],
-					source: { kind: "user" }
-				})]
-			})) {
-				if (signal.aborted) {
-					endGenerationStage(signal);
-					throw new Error(ABORTED_MESSAGE);
+			try {
+				for await (const chunk of prepared.stream({
+					provider: cfg.provider,
+					model: cfg.model,
+					...cfg.reasoningEffort === void 0 ? {} : { reasoningEffort: cfg.reasoningEffort },
+					...cfg.temperature === void 0 ? {} : { temperature: cfg.temperature },
+					...cfg.maxTokens === void 0 ? {} : { maxTokens: cfg.maxTokens },
+					...cfg.stop === void 0 ? {} : { stop: cfg.stop },
+					...sessionId === null ? {} : { sessionId },
+					...signal.aborted ? {} : { signal },
+					messages: [createUserMessage({
+						content: [{
+							type: "text",
+							text: prompt
+						}],
+						source: { kind: "user" }
+					})]
+				})) {
+					if (signal.aborted) throw new Error(ABORTED_MESSAGE);
+					assertStreamChunk(chunk);
+					if (chunk.type === "text-delta") {
+						out += chunk.text;
+						textTail = tailPreview(textTail, chunk.text);
+						reportGeneration(signal, out.length, textTail);
+					}
+					if (chunk.type === "usage") usage = chunk.usage;
 				}
-				if (chunk.type === "text-delta") {
-					out += chunk.text;
-					textTail = tailPreview(textTail, chunk.text);
-					reportGeneration(signal, out.length, textTail);
-				}
-				if (chunk.type === "usage") usage = chunk.usage;
-			}
-			if (signal.aborted) {
+				if (signal.aborted) throw new Error(ABORTED_MESSAGE);
+			} finally {
 				endGenerationStage(signal);
-				throw new Error(ABORTED_MESSAGE);
 			}
-			endGenerationStage(signal);
 			recordLlmCall(root, "duties", prompt, out, Date.now() - started, normalizeUsage(usage));
 			const parsed = extractJson$1(out);
 			if (parsed === null) {
@@ -5511,13 +5704,15 @@ function renderLandedDoc(kind, language, markdown, degraded, figureBlocks) {
 * hallucination gate (one repair round) → envelope cache + landed file.
 * Faithful prose is the only prose that gets cached; a still-violating draft
 * lands with a warning but is NOT cached (the next round retries it).
+* @param sessionId - session whose id identifies the chapter's LLM calls to
+*   the provider.
 * @param priorMarkdown - phase 1 prior draft: a STALE chapter's markdown to
 *   revise instead of writing from scratch ('' = blank generation).
 * @param requires - phase 2 spine deps: figure-cache kinds this chapter
 *   embeds, recorded in the envelope for cascade invalidation.
 * @returns the chapter outcome.
 */
-async function generateDocChapter(ctx, fs, root, kind, language, facts, truth, factsVersion, chapterDeps, figureBlocks = "", sandboxPolicy, priorMarkdown = "", requires = []) {
+async function generateDocChapter(ctx, fs, root, sessionId, kind, language, facts, truth, factsVersion, chapterDeps, figureBlocks = "", sandboxPolicy, priorMarkdown = "", requires = []) {
 	const title = chapterTitle(kind, language);
 	const signal = generationSignal(root);
 	const base = {
@@ -5525,7 +5720,7 @@ async function generateDocChapter(ctx, fs, root, kind, language, facts, truth, f
 		title,
 		state: "failed"
 	};
-	let markdown = extractChapterMarkdown(await llmText(ctx, root, priorMarkdown === "" ? chapterPrompt(kind, language, facts) : chapterRevisePrompt(kind, language, facts, priorMarkdown), CHAPTER_TEMPERATURE, void 0, "docs", signal));
+	let markdown = extractChapterMarkdown(await llmText(ctx, root, sessionId, priorMarkdown === "" ? chapterPrompt(kind, language, facts) : chapterRevisePrompt(kind, language, facts, priorMarkdown), CHAPTER_TEMPERATURE, void 0, "docs", signal));
 	if (markdown === null) return {
 		...base,
 		reason: "模型输出未包含 {\"markdown\": …} JSON"
@@ -5533,7 +5728,7 @@ async function generateDocChapter(ctx, fs, root, kind, language, facts, truth, f
 	let violations = checkDocProse(markdown, truth);
 	const firstDraftViolations = violations.length;
 	if (violations.length > 0) {
-		const repaired = extractChapterMarkdown(await llmText(ctx, root, chapterRepairPrompt(language, violations, markdown), CHAPTER_TEMPERATURE, void 0, "docs", signal));
+		const repaired = extractChapterMarkdown(await llmText(ctx, root, sessionId, chapterRepairPrompt(language, violations, markdown), CHAPTER_TEMPERATURE, void 0, "docs", signal));
 		if (repaired !== null) {
 			const recheck = checkDocProse(repaired, truth);
 			if (recheck.length < violations.length) {
@@ -5566,13 +5761,15 @@ async function generateDocChapter(ctx, fs, root, kind, language, facts, truth, f
 * @param ctx - host context (llm services).
 * @param fs - filesystem service.
 * @param root - workspace root.
+* @param sessionId - session whose id identifies every chapter's LLM calls to
+*   the provider.
 * @param index - code index facts.
 * @param graph - scanned graph facts.
 * @param language - role language.
 * @param sandboxPolicy - session-scoped write policy.
 * @returns per-chapter outcomes, or a round-level error.
 */
-async function generateDocChapters(ctx, fs, root, index, graph, language, sandboxPolicy) {
+async function generateDocChapters(ctx, fs, root, sessionId, index, graph, language, sandboxPolicy) {
 	const factsVersion = await readFactVersion(fs, root);
 	if (factsVersion === 0) console.warn("[arch-lens] docchapters: facts version unknown (0) — chapters land without envelope caches");
 	const truth = buildGroundTruth(index, graph);
@@ -5638,7 +5835,7 @@ async function generateDocChapters(ctx, fs, root, index, graph, language, sandbo
 				const stale = await readStalePrior(fs, priorTarget, factsVersion);
 				if (stale !== null && typeof stale.markdown === "string" && stale.markdown !== "") priorMarkdown = stale.markdown;
 			}
-			const outcome = await generateDocChapter(ctx, fs, root, kind, language, facts, truth, factsVersion, chapterDeps, chapterFigureBlocks(kind, figureCache, graph, language), sandboxPolicy, priorMarkdown, CHAPTER_REQUIRES[kind]);
+			const outcome = await generateDocChapter(ctx, fs, root, sessionId, kind, language, facts, truth, factsVersion, chapterDeps, chapterFigureBlocks(kind, figureCache, graph, language), sandboxPolicy, priorMarkdown, CHAPTER_REQUIRES[kind]);
 			outcomes.push(outcome);
 			console.log(`[arch-lens] docchapter ${kind}: ${outcome.state}${outcome.degraded === true ? " (degraded)" : ""}${outcome.violations === void 0 || outcome.violations === 0 ? "" : ` (first-draft violations: ${outcome.violations})`}`);
 		} catch (error) {
@@ -6667,13 +6864,16 @@ function cleanMermaid(out) {
 * In-place follow-up redraw for ONE tab figure. Reads the existing figure,
 * asks the LLM to extend/redraw it with the follow-up, overwrites the SAME
 * cache, and returns the new figure (same contract as the tab's RPC).
+* @param index - code index facts the redraw's summary is built from.
+* @param sessionId - session whose id identifies the redraw's LLM call to the
+*   provider.
 * @param request - figure kind, role language, viewpoint (flow), method-level
 *   switch, and the user's follow-up instruction.
 * @param signal - optional cancellation: aborting it stops the LLM stream
 *   promptly (the panel's「取消」button while a redraw is running).
 * @returns the new figure data, or an error.
 */
-async function figureFollowUp(ctx, fs, root, index, request, sandboxPolicy, signal) {
+async function figureFollowUp(ctx, fs, root, sessionId, index, request, sandboxPolicy, signal) {
 	const { kind, language } = request;
 	const methods = request.methodLevel === true;
 	const angle = request.angle ?? "event";
@@ -6683,7 +6883,7 @@ async function figureFollowUp(ctx, fs, root, index, request, sandboxPolicy, sign
 			methods
 		});
 		const existing = await existingText(fs, root, kind, language, angle, methods);
-		const text = await llmText(ctx, root, followUpPrompt(kind, language, request.followUp, summary, existing), .3, void 0, `followup-${kind}`, signal);
+		const text = await llmText(ctx, root, sessionId, followUpPrompt(kind, language, request.followUp, summary, existing), .3, void 0, `followup-${kind}`, signal);
 		if (text === "") return { error: "follow-up generation returned empty text" };
 		switch (kind) {
 			case "flow": {
@@ -7524,7 +7724,7 @@ let ArchLensService = (() => {
 		resolveRoot() {
 			const target = this.targetSessionId;
 			if (target !== null) {
-				const cwd = (this.ctx.get("sessions")?.get(target))?.header.cwd;
+				const cwd = (this.ctx.get("sessions")?.get(SessionId(target)))?.header.cwd;
 				if (cwd !== void 0) return cwd;
 			}
 			const root = this.ctx.get("sandboxPolicy")?.workspaceRoot;
@@ -7538,7 +7738,7 @@ let ArchLensService = (() => {
 		* action (AI 生成 / 动态出图 / 讲解 run inside the session's agent turn). */
 		sessionUsageSnapshot(sessionId) {
 			if (sessionId === null || sessionId === void 0) return void 0;
-			const session = this.ctx.get("sessions")?.get(sessionId);
+			const session = this.ctx.get("sessions")?.get(SessionId(sessionId));
 			if (session === void 0) return void 0;
 			return this.ctx.get("sessionProjections")?.snapshot(session).values.tokenUsage;
 		}
@@ -7546,7 +7746,7 @@ let ArchLensService = (() => {
 		* the staged and the current session tokenUsage) to the answering session's
 		* WORKSPACE ledger (per-root accounting; llm-stats.ts). */
 		recordSessionUsage(kind, label, stagedAt, usageStart, sessionId) {
-			const session = sessionId === null ? void 0 : this.ctx.get("sessions")?.get(sessionId);
+			const session = sessionId === null ? void 0 : this.ctx.get("sessions")?.get(SessionId(sessionId));
 			const end = this.sessionUsageSnapshot(sessionId);
 			if (usageStart === void 0 || end === void 0) return;
 			const delta = {
@@ -7780,6 +7980,7 @@ let ArchLensService = (() => {
 				ctx: this.ctx,
 				fs,
 				root,
+				sessionId: this.lineSessionId(),
 				index,
 				graph,
 				language,
@@ -8055,6 +8256,22 @@ let ArchLensService = (() => {
 			return sessionPolicy(this.ctx, this.targetSessionId);
 		}
 		/**
+		* The target session's id for host-side LLM calls, branded for
+		* `GenerateOptions.sessionId`.
+		*
+		* These generations run OUTSIDE the agent turn (the panel calls them over
+		* RPC), so no loop stamps the session on the request and each chain must
+		* pass this value down explicitly. A route that identifies callers per
+		* conversation requires it: opencode answers an unidentified request with
+		* 400 MissingSessionID ("cannot be routed efficiently"), which failed the
+		* whole 全量重建 pass. Null (no session bound yet) omits the field, and the
+		* route reports its own refusal.
+		* @returns the branded target session id, or null when none is bound.
+		*/
+		lineSessionId() {
+			return this.targetSessionId === null ? null : SessionId(this.targetSessionId);
+		}
+		/**
 		* Pre-flight write check for the LLM-generating write paths (generateAll,
 		* AI 生成, 追问重画, 文档, rescan rebuild): when the session sandbox is
 		* read-only every cache write would be denied — refusing BEFORE the (often
@@ -8107,7 +8324,7 @@ let ArchLensService = (() => {
 					const graph = await this.requireGraph();
 					if ("error" in graph) return graph;
 					const index = await this.indexWorkspaceShared(root);
-					return await generateDocChapters(this.ctx, this.ctx.fs, root, index, graph, request.language ?? "中文", this.sessionPolicy());
+					return await generateDocChapters(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, graph, request.language ?? "中文", this.sessionPolicy());
 				} catch (error) {
 					return { error: `generate docs failed: ${error instanceof Error ? error.message : String(error)}` };
 				}
@@ -8160,7 +8377,7 @@ let ArchLensService = (() => {
 				const methods = request.methodLevel === true;
 				if (methods) return await this.regenerateFigureMethodLevel(request.kind, index, language);
 				const kind = request.kind === "concepts" ? "concept" : request.kind === "deps" || request.kind === "er" ? "core" : request.kind === "interaction" ? "events" : request.kind;
-				const profile = await regenerateProfileField(this.ctx, this.ctx.fs, root, index, language, kind, this.sessionPolicy());
+				const profile = await regenerateProfileField(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, kind, this.sessionPolicy());
 				const writeFigure = async (figureKind, parsed, angle) => {
 					try {
 						await writeFigureCache(this.ctx.fs, root, index, figureKind, parsed, language, angle, methods, this.sessionPolicy());
@@ -8246,7 +8463,7 @@ let ArchLensService = (() => {
 			try {
 				switch (kind) {
 					case "concepts": {
-						const tree = await generateFromFlow(this.ctx, index, language, generationSignal(root), true);
+						const tree = await generateFromFlow(this.ctx, index, this.lineSessionId(), language, generationSignal(root), true);
 						if (tree.length === 0) return { error: "concept method-level generation produced no tree" };
 						return {
 							kind: "concepts",
@@ -8254,7 +8471,7 @@ let ArchLensService = (() => {
 						};
 					}
 					case "seq": {
-						const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, index, language, "seq", this.sessionPolicy(), true);
+						const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, "seq", this.sessionPolicy(), true);
 						if (!Array.isArray(generated) || generated.length === 0) return { error: "seq method-level generation produced no messages" };
 						return {
 							kind: "seq",
@@ -8264,7 +8481,7 @@ let ArchLensService = (() => {
 					case "flow": {
 						const flows = {};
 						for (const angle of ["event", "pipeline"]) {
-							const flow = await flowDiagram(this.ctx, this.ctx.fs, root, index, language, true, angle, this.sessionPolicy(), true);
+							const flow = await flowDiagram(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, true, angle, this.sessionPolicy(), true);
 							if (!("error" in flow)) flows[angle] = flow;
 						}
 						if (Object.keys(flows).length === 0) return { error: "flow method-level generation produced no diagram" };
@@ -8274,7 +8491,7 @@ let ArchLensService = (() => {
 						};
 					}
 					case "interaction": {
-						const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, index, language, "interaction", this.sessionPolicy(), true);
+						const generated = await writeStructuredCache(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, "interaction", this.sessionPolicy(), true);
 						if (!Array.isArray(generated) || generated.length === 0) return { error: "events method-level generation produced no events" };
 						return {
 							kind: "interaction",
@@ -8282,7 +8499,7 @@ let ArchLensService = (() => {
 						};
 					}
 					default: {
-						const core = await coreGraph(this.ctx, this.ctx.fs, root, index, language, true, this.sessionPolicy(), true);
+						const core = await coreGraph(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, language, true, this.sessionPolicy(), true);
 						if ("error" in core) return { error: core.error };
 						return {
 							kind: "core",
@@ -8308,7 +8525,7 @@ let ArchLensService = (() => {
 		async remoteLastAnswer(request) {
 			const sessionId = request.sessionId ?? this.targetSessionId;
 			if (sessionId === null) return { error: "no target session" };
-			const session = this.ctx.get("sessions")?.get(sessionId);
+			const session = this.ctx.get("sessions")?.get(SessionId(sessionId));
 			if (session === void 0) return { error: "session not found" };
 			try {
 				const messages = session.deriveMessages();
@@ -8942,7 +9159,7 @@ let ArchLensService = (() => {
 				const controller = new AbortController();
 				this.followUpAbort.set(root, controller);
 				try {
-					return await figureFollowUp(this.ctx, this.ctx.fs, root, index, {
+					return await figureFollowUp(this.ctx, this.ctx.fs, root, this.lineSessionId(), index, {
 						...request,
 						language: request.language ?? "中文"
 					}, this.sessionPolicy(), controller.signal);
@@ -9050,7 +9267,7 @@ let ArchLensService = (() => {
 			if (request.force === true) {
 				const blocked = this.ensureWritable();
 				if (blocked !== null) return { error: `summarize duties: ${blocked}` };
-				return summarizeDuties(this.ctx, this.ctx.fs, root, graph, language, this.sessionPolicy());
+				return summarizeDuties(this.ctx, this.ctx.fs, root, this.lineSessionId(), graph, language, this.sessionPolicy());
 			}
 			return await readDutySummaries(this.ctx.fs, root, language);
 		}

@@ -21,6 +21,13 @@ export interface CodeEntity {
     /** First doc-comment paragraph, trimmed (bounded). */
     doc?: string;
 }
+/** One local binding introduced by an import statement. */
+export interface CodeImportBinding {
+    /** Local name in the importing file (`bar` in `import { foo as bar }`). */
+    local: string;
+    /** Name as exported by the target module: a name, 'default', or '*' (namespace). */
+    imported: string;
+}
 /** One import edge from a source file to a module. */
 export interface CodeImport {
     /** Source file, relative to the workspace root (`/` separators). */
@@ -31,6 +38,19 @@ export interface CodeImport {
     names: string[];
     /** Whether this is a type-only import (TypeScript `import type`). */
     typeOnly?: boolean;
+    /** Local-name → exported-name pairs, for cross-file symbol resolution. */
+    bindings?: CodeImportBinding[];
+}
+/** One symbol a source file exports (a declaration or a re-export). */
+export interface CodeExport {
+    /** Source file, relative to the workspace root (`/` separators). */
+    file: string;
+    /** Exported name; 'default' for a default export. */
+    name: string;
+    /** Re-export source module specifier (`export { x } from './y'`); absent for local declarations. */
+    fromModule?: string;
+    /** Name in the source module (`export { x as y } from './m'` → 'x'; '*' for `export * from`). */
+    fromName?: string;
 }
 /** One discovered package/module root of the workspace. */
 export interface CodePackage {
@@ -46,10 +66,12 @@ export interface CodePackage {
     entities: CodeEntity[];
     /** Import edges within this package. */
     imports: CodeImport[];
-    /** Entry source files (index.ts / __init__.py / Main.java ...), relative to package root. */
+    /** Entry source files (index.ts / __init__.py / Main.java ...), relative to the workspace root. */
     entryFiles: string[];
     /** Raw call edges extracted from this package's sources (may be empty). */
     calls?: CallEdge[];
+    /** Exported symbols per file (declarations and re-exports), for cross-file resolution. */
+    exports?: CodeExport[];
 }
 /** Languages the seam knows how to index. */
 export type CodeLanguage = 'typescript' | 'python' | 'java' | 'unknown';
@@ -76,5 +98,9 @@ export interface CodeIndexResult {
     packages: CodePackage[];
     /** Raw call edges extracted from source files (may be empty). */
     calls?: CallEdge[];
+    /** tsconfig `compilerOptions.paths` (best-effort): pattern → substitution targets. */
+    pathAliases?: Record<string, string[]>;
+    /** Directory the path aliases resolve against, workspace-relative ('.' when unset). */
+    baseUrl?: string;
 }
 //# sourceMappingURL=types.d.ts.map

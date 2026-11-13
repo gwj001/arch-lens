@@ -194,20 +194,23 @@ function cleanMermaid(out) {
  * In-place follow-up redraw for ONE tab figure. Reads the existing figure,
  * asks the LLM to extend/redraw it with the follow-up, overwrites the SAME
  * cache, and returns the new figure (same contract as the tab's RPC).
+ * @param index - code index facts the redraw's summary is built from.
+ * @param sessionId - session whose id identifies the redraw's LLM call to the
+ *   provider.
  * @param request - figure kind, role language, viewpoint (flow), method-level
  *   switch, and the user's follow-up instruction.
  * @param signal - optional cancellation: aborting it stops the LLM stream
  *   promptly (the panel's「取消」button while a redraw is running).
  * @returns the new figure data, or an error.
  */
-export async function figureFollowUp(ctx, fs, root, index, request, sandboxPolicy, signal) {
+export async function figureFollowUp(ctx, fs, root, sessionId, index, request, sandboxPolicy, signal) {
     const { kind, language } = request;
     const methods = request.methodLevel === true;
     const angle = request.angle ?? 'event';
     try {
         const summary = indexSummary(index, { fields: { deps: false }, methods });
         const existing = await existingText(fs, root, kind, language, angle, methods);
-        const text = await llmText(ctx, root, followUpPrompt(kind, language, request.followUp, summary, existing), 0.3, undefined, `followup-${kind}`, signal);
+        const text = await llmText(ctx, root, sessionId, followUpPrompt(kind, language, request.followUp, summary, existing), 0.3, undefined, `followup-${kind}`, signal);
         if (text === '')
             return { error: 'follow-up generation returned empty text' };
         switch (kind) {

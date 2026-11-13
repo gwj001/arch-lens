@@ -17,6 +17,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensFlowResult, FlowAngle } from './types.ts';
 /**
@@ -60,6 +61,7 @@ export declare function extractFlowBlock(fs: FileSystem, docPath: string, root: 
  * or pipeline (data-product flow). Result is `source: 'flow'` (non-authoritative).
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param angle - flow generation viewpoint.
  * @param signal - optional cancellation (⏹ 终止).
@@ -69,7 +71,7 @@ export declare function extractFlowBlock(fs: FileSystem, docPath: string, root: 
  *   the induction revises that draft instead of starting blank.
  * @returns the induced flow, or null on failure.
  */
-export declare function generateFlowFromCode(ctx: Context, index: CodeIndexResult, language: string, angle?: FlowAngle, signal?: AbortSignal, methods?: boolean, prior?: ArchLensFlowResult | null): Promise<ArchLensFlowResult | null>;
+export declare function generateFlowFromCode(ctx: Context, index: CodeIndexResult, sessionId: SessionId | null, language: string, angle?: FlowAngle, signal?: AbortSignal, methods?: boolean, prior?: ArchLensFlowResult | null): Promise<ArchLensFlowResult | null>;
 /**
  * READ-ONLY flow diagram: serve the versioned cache when its facts version
  * matches; null when absent/stale. NEVER generates (no doc scan, no
@@ -94,6 +96,8 @@ export declare function readFlow(fs: FileSystem, root: string, language: string,
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies every LLM call of this chain
+ *   to the provider.
  * @param index - code index result (for the induction fallback).
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -104,7 +108,7 @@ export declare function readFlow(fs: FileSystem, root: string, language: string,
  *   entity and method diagrams never collide.
  * @returns the flow diagram, or an error result.
  */
-export declare function flowDiagram(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, force: boolean, angle?: FlowAngle, sandboxPolicy?: SandboxExecutionPolicy, methods?: boolean): Promise<ArchLensFlowResult | {
+export declare function flowDiagram(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, force: boolean, angle?: FlowAngle, sandboxPolicy?: SandboxExecutionPolicy, methods?: boolean): Promise<ArchLensFlowResult | {
     error: string;
 }>;
 export {};

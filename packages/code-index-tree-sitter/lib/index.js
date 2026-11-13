@@ -527,7 +527,7 @@ function decoratorsOf(node) {
 	}
 	return decorators;
 }
-/** Extract imports from one source file. */
+/** Extract imports from one source file, including local-name → exported-name bindings. */
 function importsOf(relPath, statements) {
 	const imports = [];
 	for (const statement of statements) {
@@ -537,29 +537,129 @@ function importsOf(relPath, statements) {
 		if (to === "") continue;
 		const typeOnly = statement.text.startsWith("import type");
 		const names = [];
+		const bindings = [];
 		const clause = childOf(statement, "import_clause");
 		if (clause !== void 0) {
-			for (const spec of childrenOf(clause, "import_specifier")) {
-				const name = childOf(spec, "identifier") ?? childOf(spec, "type_identifier");
-				if (name !== void 0) names.push(name.text);
-			}
-			for (const ns of childrenOf(clause, "namespace_import")) {
-				const alias = childOf(ns, "identifier");
-				if (alias !== void 0) names.push(alias.text);
-			}
-			for (const ns of childrenOf(clause, "named_imports")) for (const spec of childrenOf(ns, "import_specifier")) {
-				const name = childOf(spec, "identifier") ?? childOf(spec, "type_identifier");
-				if (name !== void 0) names.push(name.text);
+			for (const child of clause.children) if (child.type === "identifier") {
+				names.push(child.text);
+				bindings.push({
+					local: child.text,
+					imported: "default"
+				});
+			} else if (child.type === "namespace_import") {
+				const alias = childOf(child, "identifier");
+				if (alias !== void 0) {
+					names.push(alias.text);
+					bindings.push({
+						local: alias.text,
+						imported: "*"
+					});
+				}
+			} else if (child.type === "named_imports") for (const spec of childrenOf(child, "import_specifier")) {
+				const identifiers = childrenOf(spec, "identifier");
+				const name = identifiers[0] ?? childOf(spec, "type_identifier");
+				if (name === void 0) continue;
+				names.push(name.text);
+				const alias = identifiers[1];
+				bindings.push({
+					local: alias?.text ?? name.text,
+					imported: name.text
+				});
 			}
 		}
 		imports.push({
 			from: relPath,
 			to,
 			names,
-			...typeOnly ? { typeOnly: true } : {}
+			...typeOnly ? { typeOnly: true } : {},
+			...bindings.length > 0 ? { bindings } : {}
 		});
 	}
 	return imports;
+}
+/** Names a declaration node contributes to the module's exports. */
+function declaredNames(node) {
+	if (node.type === "lexical_declaration") {
+		const names = [];
+		for (const declarator of childrenOf(node, "variable_declarator")) {
+			const name = childOf(declarator, "identifier");
+			if (name !== void 0) names.push(name.text);
+		}
+		return names;
+	}
+	const name = nameOf(node);
+	return name === "" ? [] : [name];
+}
+/**
+* Extract the module's export table: local declarations plus every re-export
+* form (`export { x } from`, `export * from`, `export * as ns from`), so a
+* caller can follow a barrel file to the declaration that actually owns the
+* symbol. `export default` is recorded as the name 'default'.
+* @param relPath - file path relative to the workspace root.
+* @param statements - every `export_statement` in the file.
+* @returns one entry per exported name.
+*/
+function exportsOf(relPath, statements) {
+	const exports = [];
+	for (const statement of statements) {
+		const moduleNode = childOf(statement, "string");
+		const module = moduleNode === void 0 ? void 0 : moduleNode.text.slice(1, -1);
+		const clause = childOf(statement, "export_clause");
+		const namespaceExport = childOf(statement, "namespace_export");
+		const star = statement.children.some((child) => child.type === "*");
+		const isDefault = statement.children.some((child) => child.type === "default");
+		if (clause !== void 0) {
+			for (const spec of childrenOf(clause, "export_specifier")) {
+				const identifiers = childrenOf(spec, "identifier");
+				const nameNode = identifiers[0] ?? childOf(spec, "type_identifier");
+				if (nameNode === void 0) continue;
+				const entry = {
+					file: relPath,
+					name: identifiers[1]?.text ?? nameNode.text
+				};
+				if (module !== void 0) {
+					entry.fromModule = module;
+					entry.fromName = nameNode.text;
+				}
+				exports.push(entry);
+			}
+			continue;
+		}
+		if (namespaceExport !== void 0) {
+			const alias = childOf(namespaceExport, "identifier");
+			if (alias !== void 0 && module !== void 0) exports.push({
+				file: relPath,
+				name: alias.text,
+				fromModule: module,
+				fromName: "*"
+			});
+			continue;
+		}
+		if (star && module !== void 0) {
+			exports.push({
+				file: relPath,
+				name: "*",
+				fromModule: module,
+				fromName: "*"
+			});
+			continue;
+		}
+		if (isDefault) {
+			exports.push({
+				file: relPath,
+				name: "default"
+			});
+			continue;
+		}
+		for (const child of statement.children) {
+			if (child.type === "export" || child.type === "default" || child.type === "type") continue;
+			for (const name of declaredNames(child)) exports.push({
+				file: relPath,
+				name
+			});
+		}
+	}
+	return exports;
 }
 /** Extract entities (with class-body composition) from one source file. */
 function entitiesOf(relPath, declarations) {
@@ -607,19 +707,20 @@ function entitiesOf(relPath, declarations) {
 	return entities;
 }
 /**
-* Extract imports, entities, and call edges from a TypeScript source file.
-* One parse serves all three extractions (a second parse per file roughly
-* doubles full-workspace re-index time on large repos).
+* Extract imports, entities, call edges, and the export table from a
+* TypeScript source file. One parse serves all four extractions (a second
+* parse per file roughly doubles full-workspace re-index time on large repos).
 * @param relPath - file path relative to the workspace root.
 * @param source - source text.
-* @returns imports, entities, and raw call edges.
+* @returns imports, entities, raw call edges, and exports.
 */
 function extractTs(relPath, source) {
 	const root = parse("typescript", source).rootNode;
 	return {
 		imports: importsOf(relPath, collect(root, "import_statement")),
 		entities: entitiesOf(relPath, collect(root, "class_declaration").concat(collect(root, "abstract_class_declaration")).concat(collect(root, "interface_declaration")).concat(collect(root, "enum_declaration")).concat(collect(root, "type_alias_declaration")).concat(collect(root, "function_declaration"))),
-		calls: callsOf(relPath, root)
+		calls: callsOf(relPath, root),
+		exports: exportsOf(relPath, collect(root, "export_statement"))
 	};
 }
 /** Call-site symbols that carry no architecture signal (globals/stdlib). */
@@ -723,7 +824,120 @@ function callsOf(relPath, root) {
 	return out;
 }
 //#endregion
-//#region packages/code-index-tree-sitter/src/envelope.ts
+//#region packages/code-index-tree-sitter/src/tsconfig.ts
+/** Maximum `extends` depth (a config chain, not a graph walk). */
+const MAX_EXTENDS = 3;
+/**
+* Strip JSONC comments and trailing commas so `JSON.parse` accepts a tsconfig.
+* A tiny scanner rather than regexes: `//` inside a string value (a URL, a glob)
+* must survive, and trailing commas may be separated by newlines.
+* @param text - raw config text.
+* @returns plain JSON text.
+*/
+function stripJsonComments(text) {
+	const out = [];
+	let inString = false;
+	let escaped = false;
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i];
+		if (inString) {
+			out.push(ch);
+			if (escaped) escaped = false;
+			else if (ch === "\\") escaped = true;
+			else if (ch === "\"") inString = false;
+			continue;
+		}
+		if (ch === "\"") {
+			inString = true;
+			out.push(ch);
+			continue;
+		}
+		if (ch === "/" && text[i + 1] === "/") {
+			while (i < text.length && text[i] !== "\n") i += 1;
+			out.push("\n");
+			continue;
+		}
+		if (ch === "/" && text[i + 1] === "*") {
+			i += 2;
+			while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i += 1;
+			i += 1;
+			continue;
+		}
+		if (ch === "}" || ch === "]") {
+			let j = out.length - 1;
+			while (j >= 0 && /\s/.test(out[j])) j -= 1;
+			if (j >= 0 && out[j] === ",") out.splice(j, 1);
+		}
+		out.push(ch);
+	}
+	return out.join("");
+}
+/**
+* Read the `compilerOptions.paths` / `baseUrl` out of one tsconfig text.
+* @param text - raw config text (JSONC).
+* @returns the alias map and baseUrl, or undefined when the config declares none.
+*/
+function parseTsconfigAliases(text) {
+	let parsed;
+	try {
+		parsed = JSON.parse(stripJsonComments(text));
+	} catch {
+		return;
+	}
+	if (typeof parsed !== "object" || parsed === null) return void 0;
+	const options = parsed.compilerOptions;
+	if (typeof options !== "object" || options === null) return void 0;
+	const record = options;
+	const paths = {};
+	if (typeof record.paths === "object" && record.paths !== null) for (const [pattern, targets] of Object.entries(record.paths)) {
+		if (!Array.isArray(targets)) continue;
+		const list = targets.filter((target) => typeof target === "string");
+		if (list.length > 0) paths[pattern] = list;
+	}
+	if (Object.keys(paths).length === 0) return void 0;
+	return {
+		paths,
+		baseUrl: typeof record.baseUrl === "string" ? record.baseUrl : "."
+	};
+}
+/** Read one config file's text, or null when it is missing/unreadable. */
+async function readConfig(fs, dir, name) {
+	try {
+		const target = await fs.resolve(name, { cwd: dir });
+		const info = await fs.stat(target);
+		if (info === void 0 || info.type !== "file") return null;
+		return await fs.readText(target);
+	} catch {
+		return null;
+	}
+}
+/**
+* Read the workspace tsconfig aliases, following one relative `extends` chain.
+* The CHILD config wins: an alias declared by the workspace config overrides
+* the same alias inherited from the file it extends.
+* @param fs - filesystem service.
+* @param root - absolute workspace root.
+* @returns aliases when the config chain declares any, else undefined.
+*/
+async function readTsconfigAliases(fs, root) {
+	let text = await readConfig(fs, root, "tsconfig.json");
+	if (text === null) text = await readConfig(fs, root, "jsconfig.json");
+	let aliases;
+	for (let depth = 0; text !== null && depth <= MAX_EXTENDS; depth += 1) {
+		if (aliases === void 0) aliases = parseTsconfigAliases(text);
+		let parent;
+		try {
+			const parsed = JSON.parse(stripJsonComments(text));
+			const extendsField = typeof parsed === "object" && parsed !== null ? parsed.extends : void 0;
+			if (typeof extendsField === "string" && (extendsField.startsWith("./") || extendsField.startsWith("../"))) parent = extendsField.replace(/^\.\//, "");
+		} catch {
+			parent = void 0;
+		}
+		if (parent === void 0) break;
+		text = await readConfig(fs, root, parent);
+	}
+	return aliases;
+}
 /**
 * Serialize an index result as a versioned envelope.
 * @param v - the facts version (0/unknown/∞ → refused: an unversionable index
@@ -736,6 +950,7 @@ function wrapIndexEnvelope(v, result) {
 	if (!Number.isFinite(v) || v <= 0) throw new Error(`index cache envelope requires a positive facts version, got ${String(v)}`);
 	return JSON.stringify({
 		v,
+		s: 2,
 		data: result
 	});
 }
@@ -755,6 +970,7 @@ function unwrapIndexEnvelope(text, expectedVersion, language) {
 		if (typeof parsed !== "object" || parsed === null) return null;
 		const envelope = parsed;
 		if (typeof envelope.v !== "number" || envelope.v !== expectedVersion) return null;
+		if (envelope.s !== 2) return null;
 		const data = envelope.data;
 		if (typeof data !== "object" || data === null) return null;
 		const index = data;
@@ -784,7 +1000,7 @@ function apply(ctx) {
 	if (fs === void 0) throw new Error("code-index-tree-sitter requires the fs service");
 	new CodeIndexTreeSitter(ctx, fs);
 }
-/** Extract one source file into imports, entities, and calls by language. */
+/** Extract one source file into imports, entities, calls, and exports by language. */
 function extractFile(rel, source, language) {
 	switch (language) {
 		case "typescript": return extractTs(rel, source);
@@ -857,11 +1073,16 @@ var CodeIndexTreeSitter = class extends CodeIndex {
 		}
 		const packages = (await mapLimit(await discoverPackageRoots(this.fs, root, language), CONCURRENCY, (pkgDir) => this.indexPackage(root, pkgDir, language))).filter((pkg) => pkg !== void 0);
 		const calls = packages.flatMap((pkg) => pkg.calls ?? []);
+		const aliases = language === "typescript" ? await readTsconfigAliases(this.fs, root) : void 0;
 		const result = {
 			root,
 			language,
 			packages,
-			...calls.length > 0 ? { calls } : {}
+			...calls.length > 0 ? { calls } : {},
+			...aliases === void 0 ? {} : {
+				pathAliases: aliases.paths,
+				baseUrl: aliases.baseUrl
+			}
 		};
 		if (cacheFile !== null && factsVersion !== 0) try {
 			await this.fs.writeText(cacheFile, wrapIndexEnvelope(factsVersion, result), void 0, void 0, sandboxPolicy);
@@ -902,6 +1123,7 @@ var CodeIndexTreeSitter = class extends CodeIndex {
 		const entities = [];
 		const imports = [];
 		const calls = [];
+		const exports = [];
 		const entryFiles = [];
 		for (const file of files) {
 			const rel = relPath(root, file.displayPath);
@@ -911,6 +1133,7 @@ var CodeIndexTreeSitter = class extends CodeIndex {
 			entities.push(...extracted.entities);
 			imports.push(...extracted.imports);
 			calls.push(...extracted.calls ?? []);
+			exports.push(...extracted.exports ?? []);
 			if (isEntryFile(rel, language)) entryFiles.push(rel);
 		}
 		return {
@@ -921,7 +1144,8 @@ var CodeIndexTreeSitter = class extends CodeIndex {
 			entities,
 			imports,
 			entryFiles,
-			...calls.length > 0 ? { calls } : {}
+			...calls.length > 0 ? { calls } : {},
+			...exports.length > 0 ? { exports } : {}
 		};
 	}
 };

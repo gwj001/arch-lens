@@ -97,7 +97,14 @@ export async function readRawCache(fs, target) {
         const requires = Array.isArray(parsed.requires)
             ? parsed.requires.filter((d) => typeof d === 'string')
             : [];
-        return { v: parsed.v, deps, depsPresent: Array.isArray(parsed.deps), requires, data: parsed.data };
+        return {
+            v: parsed.v,
+            ...(typeof parsed.s === 'number' ? { schema: parsed.s } : {}),
+            deps,
+            depsPresent: Array.isArray(parsed.deps),
+            requires,
+            data: parsed.data,
+        };
     }
     catch {
         return null;

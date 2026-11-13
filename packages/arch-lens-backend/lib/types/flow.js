@@ -116,19 +116,20 @@ function extractMermaid(out) {
  * the evidence is the doc's own text.
  * @param ctx - host context.
  * @param root - absolute workspace root (per-root LLM ledger attribution).
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param pseudo - the doc's pseudo-code flow block.
  * @param language - role language.
  * @param signal - optional cancellation (⏹ 终止).
  * @returns mermaid flowchart source ('' on failure).
  */
-async function transcodeFlow(ctx, root, pseudo, language, signal) {
+async function transcodeFlow(ctx, root, sessionId, pseudo, language, signal) {
     const prompt = `你是流程图转换器。把下面的流程伪代码块转换成 Mermaid flowchart：\n`
         + `- 只转换表示形式，不增删任何步骤、分支、顺序或语义；\n`
         + `- 节点 label 保留原文术语（不翻译）；分支条件作为边的 label；\n`
         + `- 输出语言：${language}（仅用于必要的中文说明，节点术语保持原文）；\n`
         + `- 严格只输出 mermaid 源码（flowchart TD 开头），不要代码块围栏，不要任何解释。\n\n`
         + `流程块：\n${pseudo}`;
-    return extractMermaid(await llmText(ctx, root, prompt, 0.2, undefined, 'flow-transcode', signal));
+    return extractMermaid(await llmText(ctx, root, sessionId, prompt, 0.2, undefined, 'flow-transcode', signal));
 }
 /**
  * Fallback stage: LLM induces a core flow (entity → entity) from the code
@@ -137,6 +138,7 @@ async function transcodeFlow(ctx, root, pseudo, language, signal) {
  * or pipeline (data-product flow). Result is `source: 'flow'` (non-authoritative).
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param angle - flow generation viewpoint.
  * @param signal - optional cancellation (⏹ 终止).
@@ -146,7 +148,7 @@ async function transcodeFlow(ctx, root, pseudo, language, signal) {
  *   the induction revises that draft instead of starting blank.
  * @returns the induced flow, or null on failure.
  */
-export async function generateFlowFromCode(ctx, index, language, angle = 'event', signal, methods = false, prior = null) {
+export async function generateFlowFromCode(ctx, index, sessionId, language, angle = 'event', signal, methods = false, prior = null) {
     try {
         const basePrompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包/依赖/实体/入口${methods ? '/方法/真实调用边' : ''}）。\n`
             + `请以「${FLOW_ANGLE_LABEL[angle]}」视角归纳一张可学习的核心流程图。\n`
@@ -158,7 +160,7 @@ export async function generateFlowFromCode(ctx, index, language, angle = 'event'
         const prompt = prior !== null && prior.mermaid !== ''
             ? priorRevisionPreamble(language) + `【上一版流程图】\n标题：${prior.title}\nmermaid：\n${prior.mermaid}\n\n${basePrompt}`
             : basePrompt;
-        const out = await llmText(ctx, index.root, prompt, 0.3, undefined, 'flow', signal);
+        const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'flow', signal);
         const start = out.indexOf('{');
         const end = out.lastIndexOf('}');
         if (start < 0 || end <= start)
@@ -216,6 +218,8 @@ export async function readFlow(fs, root, language, angle = 'event', methods = fa
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies every LLM call of this chain
+ *   to the provider.
  * @param index - code index result (for the induction fallback).
  * @param language - role language.
  * @param force - regenerate even when cached.
@@ -226,7 +230,7 @@ export async function readFlow(fs, root, language, angle = 'event', methods = fa
  *   entity and method diagrams never collide.
  * @returns the flow diagram, or an error result.
  */
-export async function flowDiagram(ctx, fs, root, index, language, force, angle = 'event', sandboxPolicy, methods = false) {
+export async function flowDiagram(ctx, fs, root, sessionId, index, language, force, angle = 'event', sandboxPolicy, methods = false) {
     const cacheTarget = await fs.resolve(cacheName(language, angle, methods), { cwd: root }).catch(() => null);
     const factsVersion = await readFactVersion(fs, root);
     if (!force && cacheTarget !== null) {
@@ -269,7 +273,7 @@ export async function flowDiagram(ctx, fs, root, index, language, force, angle =
                 return result;
             }
             if (block.pseudo !== undefined) {
-                const mermaid = await transcodeFlow(ctx, root, block.pseudo, language, generationSignal(root));
+                const mermaid = await transcodeFlow(ctx, root, sessionId, block.pseudo, language, generationSignal(root));
                 if (mermaid !== '') {
                     const result = { title: block.title, source: 'doc', ref: block.ref, sourceText: block.pseudo, mermaid };
                     await writeCache(result);
@@ -284,7 +288,7 @@ export async function flowDiagram(ctx, fs, root, index, language, force, angle =
     // profile is entity-level by design, so a 🔬 request goes straight to its
     // own method-level induction (the profile never carries methods).
     if (!methods) {
-        const profile = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy);
+        const profile = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy);
         const profileFlow = profile.flow?.[angle];
         if (profileFlow !== undefined && profileFlow.mermaid !== '') {
             debug(`[arch-lens] flow: shared analysis profile (angle=${angle})`);
@@ -308,7 +312,7 @@ export async function flowDiagram(ctx, fs, root, index, language, force, angle =
         if (stale !== null && typeof stale === 'object' && typeof stale.mermaid === 'string' && stale.mermaid !== '')
             prior = stale;
     }
-    const induced = await generateFlowFromCode(ctx, index, language, angle, generationSignal(root), methods, prior);
+    const induced = await generateFlowFromCode(ctx, index, sessionId, language, angle, generationSignal(root), methods, prior);
     if (induced === null)
         return { error: 'flow generation failed: no doc flow block and LLM induction returned nothing' };
     await writeCache(induced);

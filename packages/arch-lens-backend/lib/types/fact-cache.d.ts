@@ -32,6 +32,9 @@ export declare function writeVersionedCache<T>(fs: FileSystem, target: FsTarget,
  * by selective invalidation to inspect a cache's dependency packages. */
 export interface RawVersionedCache {
     v: number;
+    /** Payload schema revision (the code-index envelope's `s`). Absent on caches
+     * written before the field existed, and on every non-index figure cache. */
+    schema?: number;
     /** Package ids this figure was derived from. */
     deps: string[];
     /** Whether the cache file actually carries a `deps` field: false = legacy

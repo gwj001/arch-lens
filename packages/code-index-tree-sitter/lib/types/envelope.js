@@ -7,6 +7,11 @@
  * discipline: an unknown facts version is never persisted.
  * @module @deepseek-ai/dsh-code-index-tree-sitter/src/envelope
  */
+/** On-disk schema revision. Bump whenever the index payload gains/loses
+ * fields a reader depends on: an older cache then misses and the provider
+ * rebuilds, instead of serving a partial index (e.g. one without the
+ * import-binding / export tables that symbol resolution needs). */
+export const INDEX_SCHEMA = 2;
 /**
  * Serialize an index result as a versioned envelope.
  * @param v - the facts version (0/unknown/∞ → refused: an unversionable index
@@ -18,7 +23,7 @@
 export function wrapIndexEnvelope(v, result) {
     if (!Number.isFinite(v) || v <= 0)
         throw new Error(`index cache envelope requires a positive facts version, got ${String(v)}`);
-    const envelope = { v, data: result };
+    const envelope = { v, s: INDEX_SCHEMA, data: result };
     return JSON.stringify(envelope);
 }
 /**
@@ -39,6 +44,8 @@ export function unwrapIndexEnvelope(text, expectedVersion, language) {
             return null;
         const envelope = parsed;
         if (typeof envelope.v !== 'number' || envelope.v !== expectedVersion)
+            return null;
+        if (envelope.s !== INDEX_SCHEMA)
             return null;
         const data = envelope.data;
         if (typeof data !== 'object' || data === null)

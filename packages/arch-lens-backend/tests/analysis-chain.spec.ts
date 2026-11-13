@@ -16,7 +16,7 @@ vi.mock('../src/docsgen.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/docsgen.ts')>()
   return {
     ...actual,
-    llmText: vi.fn(async (_ctx: unknown, _root: string, prompt: string) => {
+    llmText: vi.fn(async (_ctx: unknown, _root: string, _sessionId: unknown, prompt: string) => {
       llmCalls.push(prompt)
       const wants = (needle: string): boolean => prompt.includes(needle)
       if (wants('"title": "流程标题"')) {
@@ -130,7 +130,7 @@ describe('cold start without docs (shared analysis profile)', () => {
     const ctx = fakeCtx()
 
     // ① 概念树 → profile.conceptTree（source 'flow'）
-    const tree = await conceptTree(ctx, fs, '/ws', index, '中文', false)
+    const tree = await conceptTree(ctx, fs, '/ws', null, index, '中文', false)
     expect(Array.isArray(tree)).toBe(true)
     const concept = tree as Array<{ name: string; source: string }>
     expect(concept.length).toBeGreaterThan(0)
@@ -138,14 +138,14 @@ describe('cold start without docs (shared analysis profile)', () => {
     expect(concept[0]!.source).toBe('flow')
 
     // ② 流程图 → profile.flow
-    const flow = await flowDiagram(ctx, fs, '/ws', index, '中文', false)
+    const flow = await flowDiagram(ctx, fs, '/ws', null, index, '中文', false)
     expect(!('error' in flow)).toBe(true)
     expect('source' in flow && flow.source).toBe('flow')
     expect('mermaid' in flow && flow.mermaid).toContain('pkg-0 --> pkg-1')
 
     // ③④ 时序双视图 → profile.seqMessages（无 calls、无文档、无缓存）
-    const codeView = await resolveSequence(ctx, fs, '/ws', index, '中文', undefined, 'code')
-    const flowView = await resolveSequence(ctx, fs, '/ws', index, '中文', undefined, 'flow')
+    const codeView = await resolveSequence(ctx, fs, '/ws', null, index, '中文', undefined, 'code')
+    const flowView = await resolveSequence(ctx, fs, '/ws', null, index, '中文', undefined, 'flow')
     expect(codeView).not.toBeNull()
     expect(codeView!.source).toBe('flow')
     expect(flowView!.source).toBe('flow')
@@ -153,7 +153,7 @@ describe('cold start without docs (shared analysis profile)', () => {
     expect(codeView!.messages.map(m => `${m.from}>${m.to}`)).toEqual(['pkg-0>pkg-1', 'pkg-1>pkg-2', 'pkg-2>pkg-3'])
 
     // ⑤ 核心选包 → profile.coreIds（索引校验后）
-    const core = await coreGraph(ctx, fs, '/ws', index, '中文', false)
+    const core = await coreGraph(ctx, fs, '/ws', null, index, '中文', false)
     expect(!('error' in core)).toBe(true)
     expect('ids' in core && core.ids).toEqual(['pkg-0', 'pkg-1', 'pkg-2', 'pkg-3'])
     expect('source' in core && core.source).toBe('flow')
@@ -201,14 +201,14 @@ describe('cold start without docs (shared analysis profile)', () => {
     const fs = fakeFs({ 'docs/architecture.zh.md': doc })
     const ctx = fakeCtx()
 
-    const tree = await conceptTree(ctx, fs, '/ws', index, '中文', false)
+    const tree = await conceptTree(ctx, fs, '/ws', null, index, '中文', false)
     expect(Array.isArray(tree)).toBe(true)
     expect((tree as Array<{ source: string }>)[0]!.source).toBe('doc')
 
-    const flow = await flowDiagram(ctx, fs, '/ws', index, '中文', false)
+    const flow = await flowDiagram(ctx, fs, '/ws', null, index, '中文', false)
     expect('source' in flow && flow.source).toBe('doc')
 
-    const seq = await resolveSequence(ctx, fs, '/ws', index, '中文', undefined, 'flow')
+    const seq = await resolveSequence(ctx, fs, '/ws', null, index, '中文', undefined, 'flow')
     expect(seq!.source).toBe('doc')
 
     expect(llmCalls.length).toBe(0)
@@ -228,13 +228,13 @@ describe('cold start without docs (shared analysis profile)', () => {
     const ctx = fakeCtx()
 
     // entity × event: the doc claim wins (zero LLM).
-    const event = await flowDiagram(ctx, fs, '/ws', index, '中文', false, 'event')
+    const event = await flowDiagram(ctx, fs, '/ws', null, index, '中文', false, 'event')
     expect('source' in event && event.source).toBe('doc')
     expect(llmCalls.length).toBe(0)
 
     // entity × pipeline: the doc does NOT apply — the shared profile's
     // pipeline projection serves it (still zero per-cell LLM).
-    const pipeline = await flowDiagram(ctx, fs, '/ws', index, '中文', false, 'pipeline')
+    const pipeline = await flowDiagram(ctx, fs, '/ws', null, index, '中文', false, 'pipeline')
     expect(!('error' in pipeline)).toBe(true)
     expect('source' in pipeline && pipeline.source).toBe('flow')
     expect('angle' in pipeline && pipeline.angle).toBe('pipeline')
@@ -242,7 +242,7 @@ describe('cold start without docs (shared analysis profile)', () => {
     expect(llmCalls.length).toBe(2) // shared profile only
 
     // method × event: the doc does NOT apply either — own method-level induction.
-    const methodEvent = await flowDiagram(ctx, fs, '/ws', index, '中文', false, 'event', undefined, true)
+    const methodEvent = await flowDiagram(ctx, fs, '/ws', null, index, '中文', false, 'event', undefined, true)
     expect(!('error' in methodEvent)).toBe(true)
     expect('source' in methodEvent && methodEvent.source).toBe('flow')
     expect('mermaid' in methodEvent && methodEvent.mermaid).toContain('pkg-2 --> pkg-3')
@@ -256,7 +256,7 @@ describe('cold start without docs (shared analysis profile)', () => {
     const fs = fakeFs({ 'README.md': '# 项目\n## 安装\n## 使用\n### 界面速查\n' })
     const ctx = fakeCtx()
 
-    const tree = await conceptTree(ctx, fs, '/ws', index, '中文', false)
+    const tree = await conceptTree(ctx, fs, '/ws', null, index, '中文', false)
     expect(Array.isArray(tree)).toBe(true)
     const nodes = tree as Array<{ source: string; name: string }>
     expect(nodes[0]!.source).toBe('flow')
@@ -280,7 +280,7 @@ describe('cold start without docs (shared analysis profile)', () => {
     const fs = fakeFs({ 'docs/usage.zh.md': shallow })
     const ctx = fakeCtx()
 
-    const tree = await conceptTree(ctx, fs, '/ws', index, '中文', false)
+    const tree = await conceptTree(ctx, fs, '/ws', null, index, '中文', false)
     expect(Array.isArray(tree)).toBe(true)
     const nodes = tree as Array<{ source: string; name: string; children?: unknown[] }>
     // Profile concept tree wins (its structure call is part of the shared
@@ -293,10 +293,10 @@ describe('cold start without docs (shared analysis profile)', () => {
 
     // flow: the shallow doc carries no mermaid flow block, so it correctly
     // falls back to the shared profile (no extra LLM call — profile cached).
-    const flow = await flowDiagram(ctx, fs, '/ws', index, '中文', false)
+    const flow = await flowDiagram(ctx, fs, '/ws', null, index, '中文', false)
     expect('source' in flow && flow.source).toBe('flow')
     // seq: the doc's 时序 section is still authoritative.
-    const seq = await resolveSequence(ctx, fs, '/ws', index, '中文', undefined, 'flow')
+    const seq = await resolveSequence(ctx, fs, '/ws', null, index, '中文', undefined, 'flow')
     expect(seq!.source).toBe('doc')
 
     expect(llmCalls.length).toBe(2) // shared profile only: structure + figures
@@ -334,7 +334,7 @@ describe('small workspaces (fewer than MIN_CORE=4 packages) — deterministic co
   it('1-package repo: every package = core, cached as curated, ZERO llm calls', async () => {
     const fs = versionedFs()
     const ctx = fakeCtx()
-    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', tinyIndex(1), '中文', false)
+    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', null, tinyIndex(1), '中文', false)
     expect('error' in core).toBe(false)
     if ('error' in core) return
     expect(core.ids).toEqual(['pkg-0'])
@@ -351,7 +351,7 @@ describe('small workspaces (fewer than MIN_CORE=4 packages) — deterministic co
   it('3-package repo: all three packages, no LLM pick', async () => {
     const fs = versionedFs()
     const ctx = fakeCtx()
-    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', tinyIndex(3), '中文', false)
+    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', null, tinyIndex(3), '中文', false)
     expect('error' in core).toBe(false)
     if ('error' in core) return
     expect(core.ids).toEqual(['pkg-0', 'pkg-1', 'pkg-2'])
@@ -362,7 +362,7 @@ describe('small workspaces (fewer than MIN_CORE=4 packages) — deterministic co
   it('4-package repo keeps the shared profile/LLM path (no small-workspace case)', async () => {
     const fs = versionedFs()
     const ctx = fakeCtx()
-    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', tinyIndex(4), '中文', false)
+    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', null, tinyIndex(4), '中文', false)
     expect('error' in core).toBe(false)
     if ('error' in core) return
     // The shared analysis profile structure call answers with pkg-0..3 and
@@ -375,7 +375,7 @@ describe('small workspaces (fewer than MIN_CORE=4 packages) — deterministic co
   it('empty index errors with a clear message', async () => {
     const fs = versionedFs()
     const ctx = fakeCtx()
-    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', tinyIndex(0), '中文', false)
+    const core = await coreGraph(ctx, fs as unknown as FileSystem, '/ws', null, tinyIndex(0), '中文', false)
     expect('error' in core).toBe(true)
     if ('error' in core) expect(core.error).toContain('no packages')
     expect(llmCalls.length).toBe(0)

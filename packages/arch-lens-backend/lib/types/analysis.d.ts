@@ -6,7 +6,7 @@
  * (docs / static call graph) and BEFORE its own LLM fallback, so authority
  * order never changes: cache → docs/code → profile → chain-own LLM.
  *
- *   ensureAnalysisProfile(ctx, fs, root, index, language, policy)
+ *   ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, policy)
  *     ├─ call 1 (structure): { coreIds, conceptTree }   — trimmed summary
  *     │    （id+实体+入口，无依赖字段：方案 B）
  *     └─ call 2 (figures): { flow, seqMessages, events } — core-only summary
@@ -21,6 +21,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensSequenceMessage, FlowAngle } from './types.ts';
 import type { ConceptTreeNode } from './concept.ts';
@@ -71,12 +72,14 @@ export declare function clearAnalysisProfileCache(): void;
  * @param ctx - host context (llm / agentDefaultModel services).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the profile's LLM calls to
+ *   the provider.
  * @param index - code index result (summary source).
  * @param language - role language.
  * @param sandboxPolicy - session-scoped policy for the cache write.
  * @returns the profile (possibly with empty/missing fields).
  */
-export declare function ensureAnalysisProfile(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, sandboxPolicy?: SandboxExecutionPolicy): Promise<ArchLensAnalysisProfile>;
+export declare function ensureAnalysisProfile(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, sandboxPolicy?: SandboxExecutionPolicy): Promise<ArchLensAnalysisProfile>;
 /** Parse a persisted profile, validating only what readers rely on. */
 export declare function profileFromText(text: string): ArchLensAnalysisProfile | null;
 /** Pull the outermost JSON object out of a model answer, tolerating prose. */
@@ -138,11 +141,13 @@ export declare function sanitizeEvents(raw: unknown): AnalysisEvent[];
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the regeneration's LLM calls
+ *   to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param kind - the profile field to regenerate.
  * @param sandboxPolicy - session-scoped policy for the cache write.
  * @returns the updated profile.
  */
-export declare function regenerateProfileField(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, language: string, kind: 'concept' | 'core' | 'flow' | 'seq' | 'events', sandboxPolicy?: SandboxExecutionPolicy): Promise<ArchLensAnalysisProfile>;
+export declare function regenerateProfileField(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, kind: 'concept' | 'core' | 'flow' | 'seq' | 'events', sandboxPolicy?: SandboxExecutionPolicy): Promise<ArchLensAnalysisProfile>;
 //# sourceMappingURL=analysis.d.ts.map

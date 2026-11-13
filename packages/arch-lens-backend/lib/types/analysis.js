@@ -6,7 +6,7 @@
  * (docs / static call graph) and BEFORE its own LLM fallback, so authority
  * order never changes: cache → docs/code → profile → chain-own LLM.
  *
- *   ensureAnalysisProfile(ctx, fs, root, index, language, policy)
+ *   ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, policy)
  *     ├─ call 1 (structure): { coreIds, conceptTree }   — trimmed summary
  *     │    （id+实体+入口，无依赖字段：方案 B）
  *     └─ call 2 (figures): { flow, seqMessages, events } — core-only summary
@@ -68,12 +68,14 @@ export function clearAnalysisProfileCache() {
  * @param ctx - host context (llm / agentDefaultModel services).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the profile's LLM calls to
+ *   the provider.
  * @param index - code index result (summary source).
  * @param language - role language.
  * @param sandboxPolicy - session-scoped policy for the cache write.
  * @returns the profile (possibly with empty/missing fields).
  */
-export async function ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy) {
+export async function ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy) {
     const key = `${root}\u0000${language}`;
     const current = currentProfiles.get(key);
     if (current !== undefined)
@@ -81,14 +83,14 @@ export async function ensureAnalysisProfile(ctx, fs, root, index, language, sand
     const existing = inflight.get(key);
     if (existing !== undefined)
         return existing;
-    const promise = resolveProfile(ctx, fs, root, index, language, sandboxPolicy).then(profile => {
+    const promise = resolveProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy).then(profile => {
         currentProfiles.set(key, profile);
         return profile;
     });
     inflight.set(key, promise);
     return promise;
 }
-async function resolveProfile(ctx, fs, root, index, language, sandboxPolicy) {
+async function resolveProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy) {
     const target = await fs.resolve(cacheName(language), { cwd: root }).catch(() => null);
     const factsVersion = await readFactVersion(fs, root);
     if (target !== null) {
@@ -102,9 +104,9 @@ async function resolveProfile(ctx, fs, root, index, language, sandboxPolicy) {
         }
     }
     debug('[arch-lens] analysis: generating shared profile (2 serial LLM calls)');
-    const structure = await generateStructure(ctx, index, language, { core: true, concept: true }, generationSignal(root));
+    const structure = await generateStructure(ctx, index, sessionId, language, { core: true, concept: true }, generationSignal(root));
     const figures = structure.coreIds !== undefined && structure.coreIds.length >= MIN_CORE_IDS
-        ? await generateFigures(ctx, index, structure.coreIds, language, { flow: true, seq: true, events: true }, generationSignal(root))
+        ? await generateFigures(ctx, index, sessionId, structure.coreIds, language, { flow: true, seq: true, events: true }, generationSignal(root))
         : null;
     const profile = {
         version: PROFILE_VERSION,
@@ -331,12 +333,13 @@ export function sanitizeEvents(raw) {
  * wants both; a per-tab regenerate wants exactly one.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param want - which structure fields to ask for.
  * @param signal - optional cancellation (⏹ 终止).
  * @returns the requested fields (absent = the model produced none).
  */
-async function generateStructure(ctx, index, language, want, signal) {
+async function generateStructure(ctx, index, sessionId, language, want, signal) {
     try {
         const items = [];
         if (want.core)
@@ -351,7 +354,7 @@ async function generateStructure(ctx, index, language, want, signal) {
             + `输出语言：${language}。\n\n`
             + `项目摘要：\n${indexSummary(index, { fields: { deps: false } })}`;
         const kind = want.core && want.concept ? 'analysis-structure' : want.core ? 'analysis-core' : 'analysis-concept';
-        const out = await llmText(ctx, index.root, prompt, 0.3, undefined, kind, signal);
+        const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, kind, signal);
         const parsed = parseProfileObject(out);
         if (parsed === null)
             return {};
@@ -381,13 +384,14 @@ async function generateStructure(ctx, index, language, want, signal) {
  * them as a map, so switching angles never costs another LLM call.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param coreIds - the profile's validated core ids (endpoint constraint).
  * @param language - role language.
  * @param want - which figure fields to ask for.
  * @param signal - optional cancellation (⏹ 终止).
  * @returns the requested fields (absent = the model produced none).
  */
-async function generateFigures(ctx, index, coreIds, language, want, signal) {
+async function generateFigures(ctx, index, sessionId, coreIds, language, want, signal) {
     try {
         const items = [];
         if (want.flow) {
@@ -417,7 +421,7 @@ async function generateFigures(ctx, index, coreIds, language, want, signal) {
             + `要求：\n${requirements.join('\n')}\n`
             + `输出语言：${language}。\n\n`
             + `核心包摘要：\n${indexSummary(index, { packages: coreIds, fields: { deps: false } })}`;
-        const out = await llmText(ctx, index.root, prompt, 0.3, undefined, 'analysis-figures', signal);
+        const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'analysis-figures', signal);
         const parsed = parseProfileObject(out);
         if (parsed === null)
             return {};
@@ -468,21 +472,23 @@ async function generateFigures(ctx, index, coreIds, language, want, signal) {
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the regeneration's LLM calls
+ *   to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param kind - the profile field to regenerate.
  * @param sandboxPolicy - session-scoped policy for the cache write.
  * @returns the updated profile.
  */
-export async function regenerateProfileField(ctx, fs, root, index, language, kind, sandboxPolicy) {
+export async function regenerateProfileField(ctx, fs, root, sessionId, index, language, kind, sandboxPolicy) {
     const key = `${root}\u0000${language}`;
     const previous = mutations.get(key) ?? Promise.resolve();
     const next = previous.catch(() => { }).then(async () => {
         // Make sure the base profile exists (disk or full generation) first.
-        const base = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy);
+        const base = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy);
         const updated = { ...base };
         if (kind === 'core' || kind === 'concept') {
-            const structure = await generateStructure(ctx, index, language, { core: kind === 'core', concept: kind === 'concept' }, generationSignal(root));
+            const structure = await generateStructure(ctx, index, sessionId, language, { core: kind === 'core', concept: kind === 'concept' }, generationSignal(root));
             if (kind === 'core') {
                 const coreIds = structure.coreIds;
                 if (coreIds === undefined || coreIds.length < MIN_CORE_IDS) {
@@ -501,7 +507,7 @@ export async function regenerateProfileField(ctx, fs, root, index, language, kin
             }
         }
         else {
-            const figures = await generateFigures(ctx, index, updated.coreIds, language, {
+            const figures = await generateFigures(ctx, index, sessionId, updated.coreIds, language, {
                 flow: kind === 'flow', seq: kind === 'seq', events: kind === 'events',
             }, generationSignal(root));
             if (kind === 'flow') {

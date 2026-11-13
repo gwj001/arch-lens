@@ -112,13 +112,18 @@ pnpm exec tsdown --config tsdown.config.ts --env.DSH_BUILD_FACE client # client 
 
 ### 依赖与版本对齐
 
-- 编译期 `@deepseek-ai/*` 依赖来自 npm，统一锁定 **0.1.2-rc.1 线**（`devDependencies` /
-  `peerDependencies` 精确版本，升级 DSH 宿主时若上游有更新版本线需同步调整）；
+- 编译期 `@deepseek-ai/*` 依赖来自 npm，统一锁定 **0.2.2-alpha.3 线**（`devDependencies`
+  精确版本）；`peerDependencies` 里的 `@deepseek-ai/dsh-llm` 用**整条 minor 线范围**
+  `>=0.2.0-0 <0.3.0-0`——DSH 启动的插件兼容性判定读的就是这条，所以 **0.2.x 内任何
+  补丁/预发布升级都不会再停用插件，也不用改仓库**；只有跨 minor（0.3）才需要重新对齐；
+- **DSH 跨线升级后**用一键脚本重新对齐：[scripts/scripts.md](scripts/scripts.md) 的
+  upgrade-dsh 一节（`scripts\upgrade-dsh.ps1`）；
 - **运行时由宿主 DSH 提供**：后端 bundle 把所有 `@deepseek-ai/*` external 化，npm 副本只
   用于编译期类型；浏览器端 bundle 自包含内联；
-- **vendored `dsh-typert-protocol` 跟随宿主源码并保持版本号与 npm 线对齐（0.1.2-rc.1）**：
-  升级宿主版本时需同步更新 vendored 的 src 与版本号，否则 pnpm 会为上游包的 peer 自动
-  拉一份 npm 副本（同一包名两套实现并存）；
+- **vendored `dsh-typert-protocol` 必须留在本 workspace 内**（不能换成 npm 依赖，也不能
+  指向本地 harness）：typert 生成器只认「face 内」的协议包，换成 npm 后 `@Remote` 装饰器
+  不再被识别，构建直接报 `publishes Remote artifacts but has no Remote method`。升级宿主
+  时由 upgrade-dsh 从 harness 源码重抄其 `src` 并同步版本号；
 - 全部 `@deepseek-ai/*` 均已 npm 化，无机器耦合路径（`tsconfig.base.json` 仅剩本地
   workspace 包与 vendored 的映射）；`typertPlugin` 生成器来自 npm 包
   `@deepseek-ai/dsh-typert-generator/tsdown`。

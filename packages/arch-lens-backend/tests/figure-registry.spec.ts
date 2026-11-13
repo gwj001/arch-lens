@@ -52,6 +52,7 @@ function wsAllValid(): { fs: FakeFs; env: FigureEnv } {
     ctx: { get: () => undefined } as never,
     fs: fs as never,
     root: ROOT,
+    sessionId: null,
     index: { root: ROOT, language: 'typescript', packages: [] } as never,
     graph: { root: ROOT, groups: [], nodes: [], edges: [] } as never,
     language: '中文',

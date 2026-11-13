@@ -6,7 +6,7 @@
  * (docs / static call graph) and BEFORE its own LLM fallback, so authority
  * order never changes: cache → docs/code → profile → chain-own LLM.
  *
- *   ensureAnalysisProfile(ctx, fs, root, index, language, policy)
+ *   ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, policy)
  *     ├─ call 1 (structure): { coreIds, conceptTree }   — trimmed summary
  *     │    （id+实体+入口，无依赖字段：方案 B）
  *     └─ call 2 (figures): { flow, seqMessages, events } — core-only summary
@@ -23,6 +23,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { debug } from './log.ts'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readVersionedCache, writeVersionedCache } from './fact-cache.ts'
@@ -116,6 +117,8 @@ export function clearAnalysisProfileCache(): void {
  * @param ctx - host context (llm / agentDefaultModel services).
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the profile's LLM calls to
+ *   the provider.
  * @param index - code index result (summary source).
  * @param language - role language.
  * @param sandboxPolicy - session-scoped policy for the cache write.
@@ -125,6 +128,7 @@ export async function ensureAnalysisProfile(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   language: string,
   sandboxPolicy?: SandboxExecutionPolicy,
@@ -134,7 +138,7 @@ export async function ensureAnalysisProfile(
   if (current !== undefined) return current
   const existing = inflight.get(key)
   if (existing !== undefined) return existing
-  const promise = resolveProfile(ctx, fs, root, index, language, sandboxPolicy).then(profile => {
+  const promise = resolveProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy).then(profile => {
     currentProfiles.set(key, profile)
     return profile
   })
@@ -146,6 +150,7 @@ async function resolveProfile(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   language: string,
   sandboxPolicy?: SandboxExecutionPolicy,
@@ -163,9 +168,9 @@ async function resolveProfile(
     }
   }
   debug('[arch-lens] analysis: generating shared profile (2 serial LLM calls)')
-  const structure = await generateStructure(ctx, index, language, { core: true, concept: true }, generationSignal(root))
+  const structure = await generateStructure(ctx, index, sessionId, language, { core: true, concept: true }, generationSignal(root))
   const figures = structure.coreIds !== undefined && structure.coreIds.length >= MIN_CORE_IDS
-    ? await generateFigures(ctx, index, structure.coreIds, language, { flow: true, seq: true, events: true }, generationSignal(root))
+    ? await generateFigures(ctx, index, sessionId, structure.coreIds, language, { flow: true, seq: true, events: true }, generationSignal(root))
     : null
   const profile: ArchLensAnalysisProfile = {
     version: PROFILE_VERSION,
@@ -370,6 +375,7 @@ export function sanitizeEvents(raw: unknown): AnalysisEvent[] {
  * wants both; a per-tab regenerate wants exactly one.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param language - role language.
  * @param want - which structure fields to ask for.
  * @param signal - optional cancellation (⏹ 终止).
@@ -378,6 +384,7 @@ export function sanitizeEvents(raw: unknown): AnalysisEvent[] {
 async function generateStructure(
   ctx: Context,
   index: CodeIndexResult,
+  sessionId: SessionId | null,
   language: string,
   want: { core: boolean; concept: boolean },
   signal?: AbortSignal,
@@ -394,7 +401,7 @@ async function generateStructure(
       + `输出语言：${language}。\n\n`
       + `项目摘要：\n${indexSummary(index, { fields: { deps: false } })}`
     const kind = want.core && want.concept ? 'analysis-structure' : want.core ? 'analysis-core' : 'analysis-concept'
-    const out = await llmText(ctx, index.root, prompt, 0.3, undefined, kind, signal)
+    const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, kind, signal)
     const parsed = parseProfileObject(out)
     if (parsed === null) return {}
     const result: { coreIds?: string[]; conceptTree?: ConceptTreeNode[] } = {}
@@ -421,6 +428,7 @@ async function generateStructure(
  * them as a map, so switching angles never costs another LLM call.
  * @param ctx - host context.
  * @param index - code index result.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param coreIds - the profile's validated core ids (endpoint constraint).
  * @param language - role language.
  * @param want - which figure fields to ask for.
@@ -430,6 +438,7 @@ async function generateStructure(
 async function generateFigures(
   ctx: Context,
   index: CodeIndexResult,
+  sessionId: SessionId | null,
   coreIds: string[],
   language: string,
   want: { flow: boolean; seq: boolean; events: boolean },
@@ -460,7 +469,7 @@ async function generateFigures(
       + `要求：\n${requirements.join('\n')}\n`
       + `输出语言：${language}。\n\n`
       + `核心包摘要：\n${indexSummary(index, { packages: coreIds, fields: { deps: false } })}`
-    const out = await llmText(ctx, index.root, prompt, 0.3, undefined, 'analysis-figures', signal)
+    const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'analysis-figures', signal)
     const parsed = parseProfileObject(out)
     if (parsed === null) return {}
     const result: { flow?: Partial<Record<FlowAngle, AnalysisFlow>>; seqMessages?: ArchLensSequenceMessage[]; events?: AnalysisEvent[] } = {}
@@ -506,6 +515,8 @@ async function generateFigures(
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the regeneration's LLM calls
+ *   to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param kind - the profile field to regenerate.
@@ -516,6 +527,7 @@ export async function regenerateProfileField(
   ctx: Context,
   fs: FileSystem,
   root: string,
+  sessionId: SessionId | null,
   index: CodeIndexResult,
   language: string,
   kind: 'concept' | 'core' | 'flow' | 'seq' | 'events',
@@ -525,10 +537,10 @@ export async function regenerateProfileField(
   const previous = mutations.get(key) ?? Promise.resolve()
   const next = previous.catch(() => {}).then(async () => {
     // Make sure the base profile exists (disk or full generation) first.
-    const base = await ensureAnalysisProfile(ctx, fs, root, index, language, sandboxPolicy)
+    const base = await ensureAnalysisProfile(ctx, fs, root, sessionId, index, language, sandboxPolicy)
     const updated: ArchLensAnalysisProfile = { ...base }
     if (kind === 'core' || kind === 'concept') {
-      const structure = await generateStructure(ctx, index, language, { core: kind === 'core', concept: kind === 'concept' }, generationSignal(root))
+      const structure = await generateStructure(ctx, index, sessionId, language, { core: kind === 'core', concept: kind === 'concept' }, generationSignal(root))
       if (kind === 'core') {
         const coreIds = structure.coreIds
         if (coreIds === undefined || coreIds.length < MIN_CORE_IDS) {
@@ -544,7 +556,7 @@ export async function regenerateProfileField(
         updated.conceptTree = structure.conceptTree
       }
     } else {
-      const figures = await generateFigures(ctx, index, updated.coreIds, language, {
+      const figures = await generateFigures(ctx, index, sessionId, updated.coreIds, language, {
         flow: kind === 'flow', seq: kind === 'seq', events: kind === 'events',
       }, generationSignal(root))
       if (kind === 'flow') {

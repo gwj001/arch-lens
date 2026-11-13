@@ -169,6 +169,25 @@ export function indexSummary(index, options = {}) {
     return lines.join('\n');
 }
 /**
+ * Verify one streamed chunk of a direct provider call: a provider that ends
+ * the stream with an error finish (missing credential, quota, transport,
+ * routing rejection…) must surface as that error, never as a truncated or
+ * empty result the caller mistakes for a model answer. Extracted so every
+ * direct call site (this module's llmText, summarize.ts, progress.ts,
+ * concept.ts) reports provider failures identically.
+ * @param chunk - one chunk of the provider stream.
+ * @throws Error carrying the provider failure message, or `ABORTED_MESSAGE`.
+ */
+export function assertStreamChunk(chunk) {
+    if (chunk.type !== 'finish')
+        return;
+    if (chunk.reason.kind === 'error' && chunk.reason.failure !== undefined) {
+        throw new Error(`llm call failed: ${chunk.reason.failure.message}`);
+    }
+    if (chunk.reason.kind === 'aborted')
+        throw new Error(ABORTED_MESSAGE);
+}
+/**
  * One LLM generation call with the standard config contract (shared with
  * flow.ts). The output cap is optional: omitted, the request inherits the
  * adapter's Config-owned default maxTokens instead of a local literal.
@@ -181,13 +200,17 @@ export function indexSummary(index, options = {}) {
  * @param root - absolute workspace root the call is attributed to (per-root
  *   ledger; the resolved root of the chain that owns this generation).
  * @param prompt - the full prompt text.
+ * @param sessionId - session whose id identifies this call to the provider.
+ *   Routes that bill or reject per conversation require it (the opencode
+ *   route answers an unidentified request with 400 MissingSessionID), so
+ *   every host-side arch-lens generation passes the desk's target session.
  * @param temperature - sampling temperature.
  * @param maxTokens - optional output cap.
  * @param kind - accounting kind for llm-stats.ts.
  * @param signal - optional cancellation for this call.
  * @returns the model output text.
  */
-export async function llmText(ctx, root, prompt, temperature, maxTokens, kind = 'llm', signal) {
+export async function llmText(ctx, root, sessionId, prompt, temperature, maxTokens, kind = 'llm', signal) {
     const llm = ctx.get('llm');
     const defaultModel = ctx.get('agentDefaultModel');
     if (llm === undefined || defaultModel === undefined)
@@ -222,48 +245,44 @@ export async function llmText(ctx, root, prompt, temperature, maxTokens, kind = 
     beginGenerationStage(signal, `LLM：${kind}`);
     let textTail = '';
     let reasoningTail = '';
-    for await (const chunk of prepared.stream({
-        provider: cfg.provider, model: cfg.model,
-        ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
-        ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
-        ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
-        ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
-        ...(signal === undefined ? {} : { signal }),
-        messages: [createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })],
-    })) {
+    try {
+        for await (const chunk of prepared.stream({
+            provider: cfg.provider, model: cfg.model,
+            ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }),
+            ...(cfg.temperature === undefined ? {} : { temperature: cfg.temperature }),
+            ...(cfg.maxTokens === undefined ? {} : { maxTokens: cfg.maxTokens }),
+            ...(cfg.stop === undefined ? {} : { stop: cfg.stop }),
+            ...(sessionId === null ? {} : { sessionId }),
+            ...(signal === undefined ? {} : { signal }),
+            messages: [createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })],
+        })) {
+            if (signal?.aborted === true)
+                throw new Error(ABORTED_MESSAGE);
+            chunkTypes.set(chunk.type, (chunkTypes.get(chunk.type) ?? 0) + 1);
+            if (chunk.type === 'text-delta') {
+                out += chunk.text;
+                textTail = tailPreview(textTail, chunk.text);
+                reportGeneration(signal, out.length, textTail);
+            }
+            else if (chunk.type === 'reasoning-delta') {
+                reasoningTail = tailPreview(reasoningTail, chunk.text);
+                reportGeneration(signal, out.length, `🧠 ${reasoningTail}`);
+            }
+            if (chunk.type === 'usage')
+                usage = chunk.usage;
+            if (chunk.type === 'finish') {
+                finishInfo = JSON.stringify(chunk.reason);
+                // An error finish (missing credential, quota, transport…) must surface
+                // as a real error, never as a misleading "empty text" result.
+                assertStreamChunk(chunk);
+            }
+        }
         if (signal?.aborted === true)
             throw new Error(ABORTED_MESSAGE);
-        chunkTypes.set(chunk.type, (chunkTypes.get(chunk.type) ?? 0) + 1);
-        if (chunk.type === 'text-delta') {
-            out += chunk.text;
-            textTail = tailPreview(textTail, chunk.text);
-            reportGeneration(signal, out.length, textTail);
-        }
-        else if (chunk.type === 'reasoning-delta') {
-            reasoningTail = tailPreview(reasoningTail, chunk.text);
-            reportGeneration(signal, out.length, `🧠 ${reasoningTail}`);
-        }
-        if (chunk.type === 'usage')
-            usage = chunk.usage;
-        if (chunk.type === 'finish') {
-            finishInfo = JSON.stringify(chunk.reason);
-            // An error finish (missing credential, quota, transport…) must surface
-            // as a real error, never as a misleading "empty text" result.
-            if (chunk.reason.kind === 'error' && chunk.reason.failure !== undefined) {
-                endGenerationStage(signal);
-                throw new Error(`llm call failed: ${chunk.reason.failure.message}`);
-            }
-            if (chunk.reason.kind === 'aborted') {
-                endGenerationStage(signal);
-                throw new Error(ABORTED_MESSAGE);
-            }
-        }
     }
-    if (signal?.aborted === true) {
+    finally {
         endGenerationStage(signal);
-        throw new Error(ABORTED_MESSAGE);
     }
-    endGenerationStage(signal);
     const text = out.trim();
     if (text === '') {
         console.warn(`[arch-lens] llmText returned empty text (provider=${cfg.provider}, model=${cfg.model}, ` +
@@ -318,6 +337,7 @@ export function seqInductionRules(index, language, summary) {
  * @param ctx - host context.
  * @param fs - filesystem service.
  * @param root - workspace root.
+ * @param sessionId - session whose id identifies the call to the provider.
  * @param index - code index result.
  * @param language - role language.
  * @param kind - 'seq' or 'interaction'.
@@ -328,7 +348,7 @@ export function seqInductionRules(index, language, summary) {
  *   non-empty ⇒ the induction revises the draft instead of starting blank.
  * @returns the parsed structured data, or an error.
  */
-export async function writeStructuredCache(ctx, fs, root, index, language, kind, sandboxPolicy, methodLevel = false, prior = null) {
+export async function writeStructuredCache(ctx, fs, root, sessionId, index, language, kind, sandboxPolicy, methodLevel = false, prior = null) {
     try {
         const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel });
         const basePrompt = kind === 'seq'
@@ -341,7 +361,7 @@ export async function writeStructuredCache(ctx, fs, root, index, language, kind,
         const prompt = prior !== null && prior.length > 0
             ? priorRevisionPreamble(language) + `【上一版】\n${JSON.stringify(prior)}\n\n${basePrompt}`
             : basePrompt;
-        const text = await llmText(ctx, root, prompt, 0.3, undefined, kind === 'seq' ? 'seq' : 'events', generationSignal(root));
+        const text = await llmText(ctx, root, sessionId, prompt, 0.3, undefined, kind === 'seq' ? 'seq' : 'events', generationSignal(root));
         const start = text.indexOf('[');
         const end = text.lastIndexOf(']');
         if (start < 0 || end <= start)
