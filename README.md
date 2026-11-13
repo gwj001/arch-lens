@@ -144,6 +144,7 @@ pnpm exec tsdown --config tsdown.config.ts --env.DSH_BUILD_FACE client # client 
 |---|---|
 | [docs/arch-lens-overview.md](docs/arch-lens-overview.md) | 包分工与关键机制（缓存 / 失效 / 写路径 / 组装） |
 | [docs/arch-lens-diagrams.md](docs/arch-lens-diagrams.md) | 绘图机制全图解（逐节点标代码出处） |
+| [docs/design-precise-call-graph.md](docs/design-precise-call-graph.md) | 精确调用图（编译器前端）实施规划与实测成本基线 |
 | [docs/architecture.generated.md](docs/architecture.generated.md) | 旧组装链给本仓库生成的架构文档（历史产物示例；V1 章节管线产出 `architecture-<章>.generated.md`） |
 
 ## 7. 贡献
