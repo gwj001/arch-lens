@@ -129,4 +129,21 @@ describe.skipIf(python === undefined)('resolvePython', () => {
     })
     expect(outcome.calls.every(call => call.toFile.startsWith('pkg/'))).toBe(true)
   }, 30_000)
+
+  it('falls back to the stdlib ast resolver when jedi is unavailable', async () => {
+    process.env.ARCH_LENS_PY_FALLBACK = '1'
+    try {
+      const outcome = await resolvePython({
+        root,
+        language: 'python',
+        packages: [pkg('pkg', join(root, 'pkg'))],
+        files: ['pkg/__init__.py', 'pkg/a.py', 'pkg/b.py'],
+      })
+      expect(outcome.adapter).toBe('python-ast')
+      const edges = outcome.calls.map(call => `${call.fromFile}:${call.line} ${call.toSymbol} -> ${call.toFile}`)
+      expect(edges).toContain('pkg/a.py:6 launch -> pkg/b.py')
+    } finally {
+      delete process.env.ARCH_LENS_PY_FALLBACK
+    }
+  }, 30_000)
 })

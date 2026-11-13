@@ -38,30 +38,37 @@ def _rel(root, path):
 
 
 def _iter_calls(tree):
-    """(call node, enclosing symbol) for every Call/New in the file."""
+    """(call, enclosing function, enclosing class) for every call in the file."""
+
     class Visitor(ast.NodeVisitor):
         def __init__(self):
-            self.stack = []
+            self.functions = []
+            self.classes = []
+            self.found = []
 
         def visit_ClassDef(self, node):
-            self.stack.append(node.name)
+            self.classes.append(node.name)
             self.generic_visit(node)
-            self.stack.pop()
+            self.classes.pop()
 
         def visit_FunctionDef(self, node):
-            self.stack.append(node.name)
+            self.functions.append(node.name)
             self.generic_visit(node)
-            self.stack.pop()
+            self.functions.pop()
 
         visit_AsyncFunctionDef = visit_FunctionDef
 
         def visit_Call(self, node):
-            yield_holder.append((node, self.stack[-1] if self.stack else None))
+            self.found.append((
+                node,
+                self.functions[-1] if self.functions else None,
+                self.classes[-1] if self.classes else None,
+            ))
             self.generic_visit(node)
 
-    yield_holder = []
-    Visitor().visit(tree)
-    return yield_holder
+    visitor = Visitor()
+    visitor.visit(tree)
+    return visitor.found
 
 
 def _func_position(call):
@@ -77,33 +84,47 @@ def _func_position(call):
     return func.lineno, func.col_offset
 
 
+def _dotted(path_parts):
+    if path_parts and path_parts[-1] == "__init__":
+        path_parts = path_parts[:-1]
+    return path_parts
+
+
 def _module_map(root, packages, files):
-    """Map dotted module names and package-relative paths to absolute files."""
+    """Map dotted module names to absolute files.
+
+    Both spellings are registered: workspace-relative (``pkg.b``) and
+    package-relative (``b``, for a package whose own directory is on sys.path),
+    plus the common ``src``/``lib`` layout where the prefix is stripped.
+    """
     modules = {}
-    package_dirs = [pkg["path"] for pkg in packages if pkg.get("path")]
     for rel in files:
+        if not rel.endswith(".py"):
+            continue
         absolute = os.path.join(root, rel)
-        for pkg_dir in package_dirs:
+        base = _dotted(rel[:-3].split("/"))
+        if base:
+            modules.setdefault(".".join(base), absolute)
+            if len(base) > 1 and base[0] in ("src", "lib", "python"):
+                modules.setdefault(".".join(base[1:]), absolute)
+        for package in packages:
+            package_dir = package.get("path")
+            if not package_dir:
+                continue
             try:
-                inside = os.path.relpath(absolute, pkg_dir)
+                inside = os.path.relpath(absolute, package_dir)
             except ValueError:
                 continue
             if inside.startswith(".."):
                 continue
-            parts = inside.split(os.sep)
-            if parts[-1] == "__init__.py":
-                parts = parts[:-1]
-            else:
-                parts[-1] = parts[-1][:-3]
-            if not parts:
-                continue
-            modules[".".join(parts)] = absolute
-            modules.setdefault(parts[-1], absolute)
+            parts = _dotted(inside[:-3].split(os.sep))
+            if parts:
+                modules.setdefault(".".join(parts), absolute)
             break
     return modules
 
 
-def resolve_with_jedi(root, files, modules, deadline):
+def resolve_with_jedi(root, files, deadline):
     import jedi  # noqa: PLC0415 — optional dependency, probed here
 
     project = jedi.Project(root)
@@ -111,6 +132,8 @@ def resolve_with_jedi(root, files, modules, deadline):
     seen = set()
     notes = []
     for rel in files:
+        if not rel.endswith(".py"):
+            continue
         if time.monotonic() > deadline:
             notes.append("python: jedi time budget reached, remaining files skipped")
             break
@@ -119,10 +142,10 @@ def resolve_with_jedi(root, files, modules, deadline):
             with open(absolute, "r", encoding="utf-8", errors="replace") as handle:
                 source = handle.read()
             tree = ast.parse(source)
-        except (OSError, SyntaxError):
+        except (OSError, SyntaxError, ValueError):
             continue
         script = jedi.Script(code=source, path=absolute, project=project)
-        for call, enclosing in _iter_calls(tree):
+        for call, function, klass in _iter_calls(tree):
             if time.monotonic() > deadline or len(calls) >= MAX_CALLS:
                 notes.append("python: jedi call budget reached")
                 return calls, notes
@@ -145,9 +168,10 @@ def resolve_with_jedi(root, files, modules, deadline):
                     continue
                 if inside != os.path.abspath(root):
                     continue
+                caller = function or klass
                 calls.append({
                     "fromFile": rel,
-                    **({"fromSymbol": enclosing} if enclosing else {}),
+                    **({"fromSymbol": caller} if caller else {}),
                     "toFile": _rel(root, module_path),
                     **({"toSymbol": name.name} if getattr(name, "name", None) else {}),
                     "line": call.lineno,
@@ -163,23 +187,25 @@ def resolve_with_ast(root, files, modules, deadline):
     module_imports = {}
     trees = {}
     for rel in files:
+        if not rel.endswith(".py"):
+            continue
         absolute = os.path.join(root, rel)
         try:
             with open(absolute, "r", encoding="utf-8", errors="replace") as handle:
                 tree = ast.parse(handle.read())
-        except (OSError, SyntaxError):
+        except (OSError, SyntaxError, ValueError):
             continue
         trees[rel] = (absolute, tree)
-        defs = {}
+        definitions = {}
         imports = {}
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                defs[node.name] = ("function", node.lineno)
+                definitions[node.name] = ("function", node.lineno)
             elif isinstance(node, ast.ClassDef):
-                defs[node.name] = ("class", node.lineno)
+                definitions[node.name] = ("class", node.lineno)
                 for member in node.body:
                     if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        defs[f"{node.name}.{member.name}"] = ("method", member.lineno)
+                        definitions[f"{node.name}.{member.name}"] = ("method", member.lineno)
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     imports[alias.asname or alias.name.split(".")[0]] = (alias.name, None)
@@ -189,16 +215,15 @@ def resolve_with_ast(root, files, modules, deadline):
                     if alias.name == "*":
                         continue
                     imports[alias.asname or alias.name] = (base, alias.name)
-        module_defs[rel] = defs
+        module_defs[rel] = definitions
         module_imports[rel] = imports
 
     def module_file(spec):
         if spec is None:
             return None
-        cleaned = spec.lstrip(".")
-        return modules.get(cleaned)
+        return modules.get(spec.lstrip("."))
 
-    def target_of(rel, node, enclosing):
+    def target_of(rel, node, function, klass):
         """Resolve one call target node to (toFile, toSymbol)."""
         if isinstance(node, ast.Name):
             name = node.id
@@ -213,12 +238,10 @@ def resolve_with_ast(root, files, modules, deadline):
                 return trees[rel][0], name
             return None
         if isinstance(node, ast.Attribute):
-            # self.method() → same class method (same file).
-            if isinstance(node.value, ast.Name) and node.value.id == "self" and enclosing:
-                qualified = f"{enclosing}.{node.attr}"
-                for cand in module_defs[rel]:
-                    if cand == qualified and module_defs[rel][cand][0] == "method":
-                        return trees[rel][0], node.attr
+            # self.method() → the enclosing class's method (same file).
+            if isinstance(node.value, ast.Name) and node.value.id == "self" and klass:
+                if f"{klass}.{node.attr}" in module_defs[rel]:
+                    return trees[rel][0], node.attr
                 return None
             # module_alias.func() → the imported module's definition.
             if isinstance(node.value, ast.Name):
@@ -236,8 +259,8 @@ def resolve_with_ast(root, files, modules, deadline):
     for rel, (_absolute, tree) in trees.items():
         if time.monotonic() > deadline:
             return calls, ["python: ast time budget reached"]
-        for call, enclosing in _iter_calls(tree):
-            target = target_of(rel, call.func, enclosing)
+        for call, function, klass in _iter_calls(tree):
+            target = target_of(rel, call.func, function, klass)
             if target is None:
                 continue
             to_file, to_symbol = target
@@ -245,9 +268,10 @@ def resolve_with_ast(root, files, modules, deadline):
             if key in seen:
                 continue
             seen.add(key)
+            caller = function or klass
             calls.append({
                 "fromFile": rel,
-                **({"fromSymbol": enclosing} if enclosing else {}),
+                **({"fromSymbol": caller} if caller else {}),
                 "toFile": _rel(root, to_file),
                 "toSymbol": to_symbol,
                 "line": call.lineno,
@@ -263,12 +287,17 @@ def handle(request):
     modules = _module_map(root, packages, files)
     deadline = time.monotonic() + TIME_BUDGET_S
     notes = []
-    try:
-        calls, jedi_notes = resolve_with_jedi(root, files, modules, deadline)
-        notes.extend(jedi_notes)
-        return {"adapter": "python-jedi", "calls": calls, "notes": notes}
-    except ImportError:
-        notes.append("python: jedi not installed, using the ast fallback")
+    if os.environ.get("ARCH_LENS_PY_FALLBACK") == "1":
+        # Escape hatch: a broken/undesired jedi install can be bypassed without
+        # uninstalling it (tests use this to cover the ast path).
+        notes.append("python: ast fallback forced by ARCH_LENS_PY_FALLBACK")
+    else:
+        try:
+            calls, jedi_notes = resolve_with_jedi(root, files, deadline)
+            notes.extend(jedi_notes)
+            return {"adapter": "python-jedi", "calls": calls, "notes": notes}
+        except ImportError:
+            notes.append("python: jedi not installed, using the ast fallback")
     calls, ast_notes = resolve_with_ast(root, files, modules, deadline)
     notes.extend(ast_notes)
     return {"adapter": "python-ast", "calls": calls, "notes": notes}

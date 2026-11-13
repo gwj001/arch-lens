@@ -37,3 +37,7 @@ docs/architecture.md
 
 # 本机 pnpm isolated linker 故障的绕过（node-linker=hoisted），属机器本地配置。
 .npmrc
+
+# Python bytecode from the resolver worker
+__pycache__/
+*.pyc
