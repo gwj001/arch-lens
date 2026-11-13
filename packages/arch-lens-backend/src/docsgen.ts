@@ -14,12 +14,13 @@ import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { LlmRuntime, ReasoningEffortId, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
-import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index'
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readVersionedCache } from './fact-cache.ts'
 import { writeFigure } from './figures.ts'
 import { workspaceRelative } from './paths.ts'
 import { importEdges } from './mermaid.ts'
+import { preciseCallsIf } from './precise.ts'
 import { normalizeUsage, recordLlmCall } from './llm-stats.ts'
 import { ABORTED_MESSAGE, beginGenerationStage, endGenerationStage, generationSignal, reportGeneration, tailPreview } from './abort.ts'
 
@@ -131,6 +132,12 @@ export interface IndexSummaryOptions {
    * NEVER enabled on the shared profile summary — method facts multiply
    * tokens, so they are assembled only for the figure that asked. */
   methods?: boolean
+  /** Compiler-resolved call edges (`codeResolve`). When present they REPLACE
+   * the syntax-level `index.calls` in the method-level edge block: both
+   * endpoints are declaration files, so the model cites real symbol chains
+   * instead of name-matched guesses. Callers pass this only in method-level
+   * mode; without it the summary stays exactly as before. */
+  resolved?: readonly ResolvedCall[]
   /** Max packages included (default 60). */
   maxPackages?: number
   /** Max deps listed per package (default 6). */
@@ -187,13 +194,34 @@ export function indexSummary(index: CodeIndexResult, options: IndexSummaryOption
     // Real call edges with caller file:line — the method-level chain facts.
     // Paths are workspace-relative; the absolute root is stated once in the
     // section header so no per-path absolute prefix leaks into the prompt.
-    const edges = (index.calls ?? [])
-      .filter(edge => edge.from !== undefined && edge.from !== '')
-      .slice(0, MAX_SUMMARY_CALLS)
-      .map(edge => `- ${edge.from} → ${edge.to}（${workspaceRelative(index.root, edge.fromFile)}${edge.line !== undefined ? `:${edge.line}` : ''}）`)
+    // Compiler-resolved edges win when the caller supplied them: they name the
+    // declaration that actually runs (aliases, barrels, re-exports resolved).
+    const precise = options.resolved !== undefined && options.resolved.length > 0 ? options.resolved : undefined
+    const edges = precise !== undefined
+      // Deduplicate by symbol pair: one call site per (caller → callee) pair is
+      // enough fact for the model, and a hot helper called from 40 places would
+      // otherwise eat the whole 120-edge budget with the same line repeated.
+      ? ((): string[] => {
+          const seen = new Set<string>()
+          const out: string[] = []
+          for (const call of precise) {
+            const pair = `${call.fromSymbol ?? '?'} → ${call.toSymbol ?? call.toFile}`
+            if (seen.has(pair)) continue
+            seen.add(pair)
+            out.push(`- ${pair}（${workspaceRelative(index.root, call.fromFile)}${call.line !== undefined ? `:${call.line}` : ''}）`)
+            if (out.length >= MAX_SUMMARY_CALLS) break
+          }
+          return out
+        })()
+      : (index.calls ?? [])
+        .filter(edge => edge.from !== undefined && edge.from !== '')
+        .slice(0, MAX_SUMMARY_CALLS)
+        .map(edge => `- ${edge.from} → ${edge.to}（${workspaceRelative(index.root, edge.fromFile)}${edge.line !== undefined ? `:${edge.line}` : ''}）`)
     if (edges.length > 0) {
       lines.push('')
-      lines.push(`真实调用边（方法级，含调用点文件行号；路径相对工作区根 ${index.root}）:`)
+      lines.push(precise !== undefined
+        ? `真实调用边（方法级，编译器解析到声明；路径相对工作区根 ${index.root}）:`
+        : `真实调用边（方法级，含调用点文件行号；路径相对工作区根 ${index.root}）:`)
       lines.push(...edges)
     }
   }
@@ -400,7 +428,10 @@ export async function writeStructuredCache(
   prior: unknown[] | null = null,
 ): Promise<unknown[] | { error: string }> {
   try {
-    const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel })
+    // Method-level prompts cite compiler-resolved chains when the resolver is
+    // available; entity-level prompts never pay for it (precision is opt-in).
+    const resolved = await preciseCallsIf(ctx, fs, index, methodLevel, sandboxPolicy)
+    const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel, ...(resolved === undefined ? {} : { resolved }) })
     const basePrompt = kind === 'seq'
       ? seqInductionPrompt(index, language, summary)
       : `你是代码交互分析师。根据项目摘要归纳这个项目的【核心事件流】。\n`

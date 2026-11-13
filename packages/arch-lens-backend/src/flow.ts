@@ -28,6 +28,7 @@ import { workspaceRelative } from './paths.ts'
 import type { ArchLensFlowResult, FlowAngle } from './types.ts'
 import { DOC_READ_BYTES, HEADING_RE, resolveDocSet } from './concept.ts'
 import { indexSummary, llmText, priorRevisionPreamble } from './docsgen.ts'
+import { preciseCallsIf } from './precise.ts'
 import { ensureAnalysisProfile } from './analysis.ts'
 import { FLOW_ANGLE_LABEL, flowAngleRules, sanitizeMermaid } from './flow-angle.ts'
 import { generationSignal } from './abort.ts'
@@ -182,13 +183,14 @@ export async function generateFlowFromCode(
   prior: ArchLensFlowResult | null = null,
 ): Promise<ArchLensFlowResult | null> {
   try {
+    const resolved = await preciseCallsIf(ctx, ctx.fs, index, methods)
     const basePrompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包/依赖/实体/入口${methods ? '/方法/真实调用边' : ''}）。\n`
       + `请以「${FLOW_ANGLE_LABEL[angle]}」视角归纳一张可学习的核心流程图。\n`
       + flowAngleRules(angle)
       + (methods ? `- 已开启🔬方法级：节点第二行尽量引用真实方法名/文件（如 \`N["解析配置<br/>（parseConfig，config.ts:41）"]\`），只使用摘要中列出的方法名与调用边；\n` : '')
       + `输出语言：${language}。\n`
       + `严格输出 JSON：{"title": "流程标题", "mermaid": "flowchart TD\\n..."}，mermaid 字段是完整 mermaid flowchart 源码（flowchart TD 开头，不要代码块围栏），不要输出其他内容。\n\n`
-      + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods })}`
+      + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods, ...(resolved === undefined ? {} : { resolved }) })}`
     const prompt = prior !== null && prior.mermaid !== ''
       ? priorRevisionPreamble(language) + `【上一版流程图】\n标题：${prior.title}\nmermaid：\n${prior.mermaid}\n\n${basePrompt}`
       : basePrompt

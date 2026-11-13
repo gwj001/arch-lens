@@ -13,6 +13,7 @@ import { readFactVersion, readVersionedCache } from "./fact-cache.js";
 import { writeFigure } from "./figures.js";
 import { workspaceRelative } from "./paths.js";
 import { importEdges } from "./mermaid.js";
+import { preciseCallsIf } from "./precise.js";
 import { normalizeUsage, recordLlmCall } from "./llm-stats.js";
 import { ABORTED_MESSAGE, beginGenerationStage, endGenerationStage, generationSignal, reportGeneration, tailPreview } from "./abort.js";
 /** Method-level summary bounds: per-class methods (6), per-package classes
@@ -156,13 +157,36 @@ export function indexSummary(index, options = {}) {
         // Real call edges with caller file:line — the method-level chain facts.
         // Paths are workspace-relative; the absolute root is stated once in the
         // section header so no per-path absolute prefix leaks into the prompt.
-        const edges = (index.calls ?? [])
-            .filter(edge => edge.from !== undefined && edge.from !== '')
-            .slice(0, MAX_SUMMARY_CALLS)
-            .map(edge => `- ${edge.from} → ${edge.to}（${workspaceRelative(index.root, edge.fromFile)}${edge.line !== undefined ? `:${edge.line}` : ''}）`);
+        // Compiler-resolved edges win when the caller supplied them: they name the
+        // declaration that actually runs (aliases, barrels, re-exports resolved).
+        const precise = options.resolved !== undefined && options.resolved.length > 0 ? options.resolved : undefined;
+        const edges = precise !== undefined
+            // Deduplicate by symbol pair: one call site per (caller → callee) pair is
+            // enough fact for the model, and a hot helper called from 40 places would
+            // otherwise eat the whole 120-edge budget with the same line repeated.
+            ? (() => {
+                const seen = new Set();
+                const out = [];
+                for (const call of precise) {
+                    const pair = `${call.fromSymbol ?? '?'} → ${call.toSymbol ?? call.toFile}`;
+                    if (seen.has(pair))
+                        continue;
+                    seen.add(pair);
+                    out.push(`- ${pair}（${workspaceRelative(index.root, call.fromFile)}${call.line !== undefined ? `:${call.line}` : ''}）`);
+                    if (out.length >= MAX_SUMMARY_CALLS)
+                        break;
+                }
+                return out;
+            })()
+            : (index.calls ?? [])
+                .filter(edge => edge.from !== undefined && edge.from !== '')
+                .slice(0, MAX_SUMMARY_CALLS)
+                .map(edge => `- ${edge.from} → ${edge.to}（${workspaceRelative(index.root, edge.fromFile)}${edge.line !== undefined ? `:${edge.line}` : ''}）`);
         if (edges.length > 0) {
             lines.push('');
-            lines.push(`真实调用边（方法级，含调用点文件行号；路径相对工作区根 ${index.root}）:`);
+            lines.push(precise !== undefined
+                ? `真实调用边（方法级，编译器解析到声明；路径相对工作区根 ${index.root}）:`
+                : `真实调用边（方法级，含调用点文件行号；路径相对工作区根 ${index.root}）:`);
             lines.push(...edges);
         }
     }
@@ -350,7 +374,10 @@ export function seqInductionRules(index, language, summary) {
  */
 export async function writeStructuredCache(ctx, fs, root, sessionId, index, language, kind, sandboxPolicy, methodLevel = false, prior = null) {
     try {
-        const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel });
+        // Method-level prompts cite compiler-resolved chains when the resolver is
+        // available; entity-level prompts never pay for it (precision is opt-in).
+        const resolved = await preciseCallsIf(ctx, fs, index, methodLevel, sandboxPolicy);
+        const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel, ...(resolved === undefined ? {} : { resolved }) });
         const basePrompt = kind === 'seq'
             ? seqInductionPrompt(index, language, summary)
             : `你是代码交互分析师。根据项目摘要归纳这个项目的【核心事件流】。\n`

@@ -23,7 +23,7 @@ import { debug } from './log.ts'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { CodeIndexResult, CodeResolver, ResolveOutcome, ResolvedCall } from '@deepseek-ai/dsh-code-index'
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readStalePrior, readVersionedCache } from './fact-cache.ts'
 import { writeFigure } from './figures.ts'
@@ -33,7 +33,8 @@ import { DOC_READ_BYTES, HEADING_RE, resolveDocSet } from './concept.ts'
 import { writeStructuredCache } from './docsgen.ts'
 import { ensureAnalysisProfile } from './analysis.ts'
 import { importEdges } from './mermaid.ts'
-import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget, workspaceFilesOf } from './symbols.ts'
+import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget } from './symbols.ts'
+import { preciseCalls } from './precise.ts'
 
 /** Cache file base name for the sequence figure (same file as LLM writes). */
 const SEQ_CACHE = '.arch-lens-sequence'
@@ -548,45 +549,4 @@ export async function resolveSequence(
     return { source: 'flow', messages: generated as ArchLensSequenceMessage[] }
   }
   return null
-}
-
-/**
- * Compiler-resolved call edges for this workspace, or undefined when the
- * `codeResolve` service is absent, has no adapter for the language, or fails.
- * Precision is an enhancement: every failure path degrades to the syntax-level
- * graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
- * @param ctx - host context carrying the optional codeResolve service.
- * @param fs - filesystem service (cache + facts version).
- * @param root - workspace root.
- * @param index - the syntax-level index (package/file inventory).
- * @param sandboxPolicy - session-scoped policy for the resolver cache write.
- * @returns resolved calls, or undefined to keep the syntax-level graph.
- */
-export async function preciseCalls(
-  ctx: Context,
-  fs: FileSystem,
-  root: string,
-  index: CodeIndexResult,
-  sandboxPolicy?: SandboxExecutionPolicy,
-): Promise<ResolveOutcome | undefined> {
-  const language = index.language === 'typescript' || index.language === 'python' ? index.language : undefined
-  if (language === undefined) return undefined
-  const resolver = ctx.get('codeResolve') as CodeResolver | undefined
-  if (resolver === undefined || !resolver.available(language)) return undefined
-  try {
-    const factsVersion = await readFactVersion(fs, root)
-    const outcome = await resolver.resolve({
-      root,
-      language,
-      packages: index.packages,
-      files: workspaceFilesOf(index, language),
-      factsVersion,
-      ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
-    })
-    debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === undefined ? '' : ` notes=${outcome.notes.join('; ')}`}`)
-    return outcome.calls.length === 0 && outcome.notes === undefined ? undefined : outcome
-  } catch (error) {
-    debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`)
-    return undefined
-  }
 }

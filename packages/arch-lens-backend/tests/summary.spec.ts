@@ -117,6 +117,27 @@ describe('indexSummary method-level mode (🔬 switch)', () => {
     const detailed = indexSummary(index, { fields: { deps: false }, methods: true })
     expect(detailed).not.toContain('真实调用边')
   })
+
+  it('prefers compiler-resolved edges over syntax-level ones when supplied', () => {
+    const index: CodeIndexResult = {
+      root: '/ws', language: 'typescript',
+      packages: [{
+        id: 'svc', path: '/ws/packages/svc', language: 'typescript',
+        deps: [], imports: [], entryFiles: ['src/index.ts'], entities: [],
+      }],
+      // Syntax edge: the local alias name, which a model would mis-cite.
+      calls: [{ fromFile: 'packages/svc/src/a.ts', from: 'handle', to: 'save', line: 3 }],
+    }
+    const resolved = [{
+      fromFile: 'packages/svc/src/a.ts', fromSymbol: 'Api.handle',
+      toFile: 'packages/svc/src/repo.ts', toSymbol: 'Repo.save', line: 6, kind: 'call' as const,
+    }]
+    const detailed = indexSummary(index, { fields: { deps: false }, methods: true, resolved })
+    expect(detailed).toContain('编译器解析到声明')
+    expect(detailed).toContain('Api.handle → Repo.save（packages/svc/src/a.ts:6）')
+    // The syntax edge is NOT also listed: resolution replaces, never appends.
+    expect(detailed).not.toContain('handle → save（packages/svc/src/a.ts:3）')
+  })
 })
 
 describe('方案 A+B token budget (character-count proxy)', () => {

@@ -12,7 +12,7 @@
 
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
-import type { CallEdge, CodeIndexResult } from '@deepseek-ai/dsh-code-index'
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index'
 import { CACHE_DIR } from './cache-dir.ts'
 import { readFactVersion, readRawCache, writeVersionedCache } from './fact-cache.ts'
 import { flowCacheName } from './flow.ts'
@@ -142,13 +142,14 @@ export function buildFigurePrompt(
   figId: string,
   angle?: FlowAngle,
   methodLevel = false,
+  resolved?: readonly ResolvedCall[],
 ): string {
   const angleRule = kind === 'flow' && angle !== undefined ? flowAngleRule(angle) : ''
   const styleRules = kind === 'flow' ? flowAngleRules(angle ?? 'event') : ''
   const methodRule = methodLevel
     ? '- 已开启🔬方法级：节点/消息尽量引用真实方法名与文件（如 `Svc.handle（api.ts:41）`），只使用摘要中列出的方法名与调用边；\n'
     : ''
-  const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel })
+  const summary = indexSummary(index, { fields: { deps: false }, methods: methodLevel, ...(resolved === undefined ? {} : { resolved }) })
   // seq carries its OWN single role + instruction (代码时序分析师) — the
   // shared 架构分析师 header and mission would duplicate both.
   if (kind === 'seq') {
@@ -346,18 +347,24 @@ function pkgPathPrefix(index: CodeIndexResult, id: string): string {
  * THIRD package (outside the hovered pair) fall back to a workspace-relative
  * path (`packages/arch-lens-backend/src/index.ts`) — the absolute workspace
  * root is stated once at the top of the facts. */
-function seqEdgeFacts(index: CodeIndexResult, target: { from?: string; to?: string; label?: string }): string {
+function seqEdgeFacts(index: CodeIndexResult, target: { from?: string; to?: string; label?: string }, resolved?: readonly ResolvedCall[]): string {
   const ids = [target.from, target.to].filter((id): id is string => typeof id === 'string' && id !== '')
   const summary = ids.map(id => pkgMethodLine(index, id)).filter(line => line !== '').join('\n')
   const symbols = symbolTokens(target.label ?? '')
   const prefixes = ids.map(id => pkgPathPrefix(index, id)).filter(prefix => prefix !== '')
+  // Compiler-resolved edges name both declarations, so the symbol match below
+  // hits the real callee instead of a name-matched guess.
+  const calls: ReadonlyArray<EdgeFact> =
+    resolved !== undefined && resolved.length > 0
+      ? resolved.map(call => ({ from: call.fromSymbol, to: call.toSymbol ?? call.toFile, fromFile: call.fromFile, line: call.line }))
+      : (index.calls ?? [])
   const bySymbol = symbols.length > 0
-    ? (index.calls ?? [])
+    ? calls
         .filter(edge => symbols.some(symbol => edge.from === symbol || edge.to === symbol))
         .slice(0, 20)
         .map(edge => edgeToString(edge, prefixes, index.root))
     : []
-  const edges = bySymbol.length > 0 ? bySymbol : packageEdges(index, ids, 15, index.root)
+  const edges = bySymbol.length > 0 ? bySymbol : packageEdges(calls, index, ids, 15, index.root)
   return `工作区根：${index.root}\n涉及包的类方法（供引用真实方法名）：\n${summary}\n\n相关真实调用边（含调用点文件行号）：\n${edges.length > 0 ? edges.join('\n') : '（无调用边记录——只能基于摘要推断，请标注【推断】）'}`
 }
 
@@ -386,21 +393,36 @@ function symbolTokens(label: string): string[] {
   return [...new Set(tokens.filter(token => !stop.has(token.toLowerCase())))]
 }
 
+/** Call-edge shape used by the facts builders: syntax edges and
+ * compiler-resolved calls are both projected onto it. */
+interface EdgeFact {
+  from?: string | undefined
+  to: string
+  fromFile: string
+  line?: number | undefined
+}
+
 /** One edge line with a package-relative path: `from → to（src/abort.ts:45）`.
  * Callers that live in a THIRD package (outside the hovered pair, e.g. the
  * backend calling into the hovered service) fall back to a workspace-relative
  * path (`packages/arch-lens-backend/src/index.ts`) — never the raw absolute
  * path. */
-function edgeToString(edge: CallEdge, prefixes: string[], root: string): string {
+function edgeToString(edge: EdgeFact, prefixes: string[], root: string): string {
   const prefix = prefixes.find(candidate => edge.fromFile.startsWith(candidate)) ?? ''
   const rel = prefix !== '' ? edge.fromFile.slice(prefix.length) : workspaceRelative(root, edge.fromFile)
   return `- ${edge.from ?? '?'} → ${edge.to}（${rel}${edge.line !== undefined ? `:${edge.line}` : ''}）`
 }
 
 /** The two packages' own call edges, package-relative paths, tight cap. */
-function packageEdges(index: CodeIndexResult, ids: string[], cap: number, root: string): string[] {
+function packageEdges(
+  calls: ReadonlyArray<EdgeFact>,
+  index: CodeIndexResult,
+  ids: string[],
+  cap: number,
+  root: string,
+): string[] {
   const prefixes = ids.map(id => pkgPathPrefix(index, id)).filter(prefix => prefix !== '')
-  return (index.calls ?? [])
+  return calls
     .filter(edge => prefixes.some(prefix => edge.fromFile.startsWith(prefix)))
     .slice(0, cap)
     .map(edge => edgeToString(edge, prefixes, root))
@@ -431,6 +453,7 @@ export function buildDynamicFigurePrompt(
   blurbs?: Record<string, string>,
   existing?: { title?: string; diagram?: string; summary?: string },
   claims?: string,
+  resolved?: readonly ResolvedCall[],
 ): string {
   const mission = kind === 'seq-edge'
     ? `主流程时序中有一条消息 ${target.from ?? '?'} → ${target.to ?? '?'}（${target.label ?? ''}）。请钻取这两个包之间的【方法级调用时序】，输出 mermaid sequenceDiagram（参与者用包 id；消息 label 尽量引用真实方法名与文件，如 \`Svc.handle（api.ts:41）\`；只使用下面摘要/调用边中的事实）。`
@@ -438,7 +461,7 @@ export function buildDynamicFigurePrompt(
       ? `当前流程图中有一个阶段子块「${target.stage ?? '?'}」。请展开该子块，生成一张更详细的 flowchart 图：保留子块内的节点与边，补充子块内部的步骤细节（仅基于代码事实；源码中没有证据的环节必须标注【推断】）。`
       : '请为当前工作区绘制一张【架构总览图】（flowchart）：先选出构成项目核心的 4-12 个包作为节点；用 subgraph 按职责分层（如 入口/调度/能力/数据/外部接口，按项目实际调整）；边表达关键依赖、数据流或事件流，并在边上标注类型（如 |import|、|数据流|、|事件流|）；仅基于下面的职责与摘要事实，没有证据的环节必须标注【推断】。'
   const context = kind === 'seq-edge'
-    ? seqEdgeFacts(index, target)
+    ? seqEdgeFacts(index, target, resolved)
     : kind === 'flow-subgraph'
       ? flowSubgraphFacts(index, mermaidSource ?? '', target.stage ?? '')
       : overviewFacts(index, blurbs ?? {})

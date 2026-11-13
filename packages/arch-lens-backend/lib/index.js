@@ -1844,6 +1844,57 @@ function coreErDiagramFromGraph(graph, ids) {
 	return lines.join("\n");
 }
 //#endregion
+//#region packages/arch-lens-backend/src/precise.ts
+/**
+* Compiler-resolved call edges for this workspace, or undefined when the
+* `codeResolve` service is absent, has no adapter for the language, or fails.
+* Precision is an enhancement: every failure path degrades to the syntax-level
+* graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
+* @param ctx - host context carrying the optional codeResolve service.
+* @param fs - filesystem service (cache + facts version).
+* @param root - workspace root.
+* @param index - the syntax-level index (package/file inventory).
+* @param sandboxPolicy - session-scoped policy for the resolver cache write.
+* @returns resolved calls, or undefined to keep the syntax-level graph.
+*/
+async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
+	const language = index.language === "typescript" || index.language === "python" ? index.language : void 0;
+	if (language === void 0) return void 0;
+	const resolver = ctx.get("codeResolve");
+	if (resolver === void 0 || !resolver.available(language)) return void 0;
+	try {
+		const factsVersion = await readFactVersion(fs, root);
+		const outcome = await resolver.resolve({
+			root,
+			language,
+			packages: index.packages,
+			files: workspaceFilesOf(index, language),
+			factsVersion,
+			...sandboxPolicy === void 0 ? {} : { sandboxPolicy }
+		});
+		debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === void 0 ? "" : ` notes=${outcome.notes.join("; ")}`}`);
+		return outcome.calls.length === 0 && outcome.notes === void 0 ? void 0 : outcome;
+	} catch (error) {
+		debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);
+		return;
+	}
+}
+/**
+* Method-level convenience: resolve only when the caller asked for precision,
+* and hand back just the edges (the common prompt-building case).
+* @param ctx - host context.
+* @param fs - filesystem service.
+* @param index - syntax-level index.
+* @param enabled - whether the caller is in method-level mode.
+* @param sandboxPolicy - optional cache-write policy.
+* @returns resolved calls, or undefined (fall back to `index.calls`).
+*/
+async function preciseCallsIf(ctx, fs, index, enabled, sandboxPolicy) {
+	if (!enabled) return void 0;
+	const outcome = await preciseCalls(ctx, fs, index.root, index, sandboxPolicy);
+	return outcome === void 0 || outcome.calls.length === 0 ? void 0 : outcome.calls;
+}
+//#endregion
 //#region packages/arch-lens-backend/src/llm-stats.ts
 const MAX_RECORDS = 10;
 /** Per-root ledgers, keyed by the resolved workspace root. */
@@ -2308,10 +2359,22 @@ function indexSummary(index, options = {}) {
 		lines.push(parts.join("；"));
 	}
 	if (options.methods === true) {
-		const edges = (index.calls ?? []).filter((edge) => edge.from !== void 0 && edge.from !== "").slice(0, MAX_SUMMARY_CALLS).map((edge) => `- ${edge.from} → ${edge.to}（${workspaceRelative(index.root, edge.fromFile)}${edge.line !== void 0 ? `:${edge.line}` : ""}）`);
+		const precise = options.resolved !== void 0 && options.resolved.length > 0 ? options.resolved : void 0;
+		const edges = precise !== void 0 ? (() => {
+			const seen = /* @__PURE__ */ new Set();
+			const out = [];
+			for (const call of precise) {
+				const pair = `${call.fromSymbol ?? "?"} → ${call.toSymbol ?? call.toFile}`;
+				if (seen.has(pair)) continue;
+				seen.add(pair);
+				out.push(`- ${pair}（${workspaceRelative(index.root, call.fromFile)}${call.line !== void 0 ? `:${call.line}` : ""}）`);
+				if (out.length >= MAX_SUMMARY_CALLS) break;
+			}
+			return out;
+		})() : (index.calls ?? []).filter((edge) => edge.from !== void 0 && edge.from !== "").slice(0, MAX_SUMMARY_CALLS).map((edge) => `- ${edge.from} → ${edge.to}（${workspaceRelative(index.root, edge.fromFile)}${edge.line !== void 0 ? `:${edge.line}` : ""}）`);
 		if (edges.length > 0) {
 			lines.push("");
-			lines.push(`真实调用边（方法级，含调用点文件行号；路径相对工作区根 ${index.root}）:`);
+			lines.push(precise !== void 0 ? `真实调用边（方法级，编译器解析到声明；路径相对工作区根 ${index.root}）:` : `真实调用边（方法级，含调用点文件行号；路径相对工作区根 ${index.root}）:`);
 			lines.push(...edges);
 		}
 	}
@@ -2475,9 +2538,11 @@ function seqInductionRules(index, language, summary) {
 */
 async function writeStructuredCache(ctx, fs, root, sessionId, index, language, kind, sandboxPolicy, methodLevel = false, prior = null) {
 	try {
+		const resolved = await preciseCallsIf(ctx, fs, index, methodLevel, sandboxPolicy);
 		const summary = indexSummary(index, {
 			fields: { deps: false },
-			methods: methodLevel
+			methods: methodLevel,
+			...resolved === void 0 ? {} : { resolved }
 		});
 		const basePrompt = kind === "seq" ? seqInductionPrompt(index, language, summary) : `你是代码交互分析师。根据项目摘要归纳这个项目的【核心事件流】。\n输出语言：${language}。\n粒度要求：事件应是项目运作的核心事件流大类（如：事实构建、AI 图生成、缓存读写、进度通知、结果持久化），禁止把每个具体功能/remote 方法/接口拆成独立事件，同类调用合并为一条。\n每条事件必须写明「消费结果」：note 里说明消费者收到该事件/数据后执行什么动作、产生什么可观察效果（如"前端据此刷新时序图缓存"）。\n严格输出 JSON 数组：[{ "event": "...", "mode": "emit|waterfall|parallel|serial", "producers": ["..."], "consumers": ["..."], "note": "..." }]（5-8 条），不要其他内容。\n\n${summary}`;
 		const text = await llmText(ctx, root, sessionId, prior !== null && prior.length > 0 ? priorRevisionPreamble(language) + `【上一版】\n${JSON.stringify(prior)}\n\n${basePrompt}` : basePrompt, .3, void 0, kind === "seq" ? "seq" : "events", generationSignal(root));
@@ -3528,40 +3593,6 @@ async function resolveSequence(ctx, fs, root, sessionId, index, language, sandbo
 	};
 	return null;
 }
-/**
-* Compiler-resolved call edges for this workspace, or undefined when the
-* `codeResolve` service is absent, has no adapter for the language, or fails.
-* Precision is an enhancement: every failure path degrades to the syntax-level
-* graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
-* @param ctx - host context carrying the optional codeResolve service.
-* @param fs - filesystem service (cache + facts version).
-* @param root - workspace root.
-* @param index - the syntax-level index (package/file inventory).
-* @param sandboxPolicy - session-scoped policy for the resolver cache write.
-* @returns resolved calls, or undefined to keep the syntax-level graph.
-*/
-async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
-	const language = index.language === "typescript" || index.language === "python" ? index.language : void 0;
-	if (language === void 0) return void 0;
-	const resolver = ctx.get("codeResolve");
-	if (resolver === void 0 || !resolver.available(language)) return void 0;
-	try {
-		const factsVersion = await readFactVersion(fs, root);
-		const outcome = await resolver.resolve({
-			root,
-			language,
-			packages: index.packages,
-			files: workspaceFilesOf(index, language),
-			factsVersion,
-			...sandboxPolicy === void 0 ? {} : { sandboxPolicy }
-		});
-		debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === void 0 ? "" : ` notes=${outcome.notes.join("; ")}`}`);
-		return outcome.calls.length === 0 && outcome.notes === void 0 ? void 0 : outcome;
-	} catch (error) {
-		debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);
-		return;
-	}
-}
 //#endregion
 //#region packages/arch-lens-backend/src/concept.ts
 /** Cache file base name; the role language is appended (sanitized). */
@@ -4250,9 +4281,11 @@ async function transcodeFlow(ctx, root, sessionId, pseudo, language, signal) {
 */
 async function generateFlowFromCode(ctx, index, sessionId, language, angle = "event", signal, methods = false, prior = null) {
 	try {
+		const resolved = await preciseCallsIf(ctx, ctx.fs, index, methods);
 		const basePrompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包/依赖/实体/入口${methods ? "/方法/真实调用边" : ""}）。\n请以「${FLOW_ANGLE_LABEL[angle]}」视角归纳一张可学习的核心流程图。\n` + flowAngleRules(angle) + (methods ? `- 已开启🔬方法级：节点第二行尽量引用真实方法名/文件（如 \`N["解析配置<br/>（parseConfig，config.ts:41）"]\`），只使用摘要中列出的方法名与调用边；\n` : "") + `输出语言：${language}。\n严格输出 JSON：{"title": "流程标题", "mermaid": "flowchart TD\\n..."}，mermaid 字段是完整 mermaid flowchart 源码（flowchart TD 开头，不要代码块围栏），不要输出其他内容。\n\n项目摘要：\n${indexSummary(index, {
 			fields: { deps: false },
-			methods
+			methods,
+			...resolved === void 0 ? {} : { resolved }
 		})}`;
 		const prompt = prior !== null && prior.mermaid !== "" ? priorRevisionPreamble(language) + `【上一版流程图】\n标题：${prior.title}\nmermaid：\n${prior.mermaid}\n\n${basePrompt}` : basePrompt;
 		const out = await llmText(ctx, index.root, sessionId, prompt, .3, void 0, "flow", signal);
@@ -4459,10 +4492,12 @@ function extractCoreJson(text) {
 * `priorIds` (phase 1) seeds revision with the stale selection — validateIds
 * drops anything the new index no longer contains, so anchoring is bounded. */
 async function llmPick(ctx, index, sessionId, language, signal, methods = false, priorIds = []) {
+	const resolved = await preciseCallsIf(ctx, ctx.fs, index, methods);
 	const priorLine = priorIds.length > 0 ? `上一版核心包（依据旧事实选出，仅作参照：保留仍成立的、删去摘要中已不存在的、补上新事实需要的）：${priorIds.join("、")}\n` : "";
 	const prompt = `你是代码架构分析师。以下是某项目的代码索引摘要（包 id / 语言 / 顶层实体 / 入口文件${methods ? "/方法/真实调用边" : ""}）。\n请从摘要中选出构成这个项目核心流程的 ${MIN_CORE}-${MAX_CORE} 个核心包 id（如启动、请求处理、主循环涉及的关键包）。\n` + priorLine + `只能使用摘要中出现的包 id，不要编造。\n输出语言：${language}。\n严格按以下格式输出，不要输出其他内容：\n{"core": ["id1", "id2", ...]}\n\n项目摘要：\n${indexSummary(index, {
 		fields: { deps: false },
-		methods
+		methods,
+		...resolved === void 0 ? {} : { resolved }
 	})}`;
 	return validateIds(index, extractCoreJson(await llmText(ctx, index.root, sessionId, prompt, .3, void 0, "core", signal)));
 }
@@ -6355,13 +6390,14 @@ function jsonContract(kind) {
 * @param methodLevel - 🔬 method-level summary (methods + call edges).
 * @returns the user-message text.
 */
-function buildFigurePrompt(kind, index, language, figId, angle, methodLevel = false) {
+function buildFigurePrompt(kind, index, language, figId, angle, methodLevel = false, resolved) {
 	const angleRule = kind === "flow" && angle !== void 0 ? flowAngleRule(angle) : "";
 	const styleRules = kind === "flow" ? flowAngleRules(angle ?? "event") : "";
 	const methodRule = methodLevel ? "- 已开启🔬方法级：节点/消息尽量引用真实方法名与文件（如 `Svc.handle（api.ts:41）`），只使用摘要中列出的方法名与调用边；\n" : "";
 	const summary = indexSummary(index, {
 		fields: { deps: false },
-		methods: methodLevel
+		methods: methodLevel,
+		...resolved === void 0 ? {} : { resolved }
 	});
 	if (kind === "seq") return `你是代码时序分析师。根据项目摘要归纳【项目核心】的一次典型主流程的调用顺序。这是 Arch Lens 学习台的「🤖 AI 生成」请求，figId=${figId}。\n你可以使用工作区工具读源码核实事实，但最终回答必须且只能是一个 JSON 对象，格式：${jsonContract(kind)}（把 figId 原样填成 ${figId}），不要输出任何解释、代码块围栏或额外文字。\n` + seqInductionRules(index, language, summary) + methodRule;
 	const mission = (() => {
@@ -6519,13 +6555,19 @@ function pkgPathPrefix(index, id) {
 * THIRD package (outside the hovered pair) fall back to a workspace-relative
 * path (`packages/arch-lens-backend/src/index.ts`) — the absolute workspace
 * root is stated once at the top of the facts. */
-function seqEdgeFacts(index, target) {
+function seqEdgeFacts(index, target, resolved) {
 	const ids = [target.from, target.to].filter((id) => typeof id === "string" && id !== "");
 	const summary = ids.map((id) => pkgMethodLine(index, id)).filter((line) => line !== "").join("\n");
 	const symbols = symbolTokens(target.label ?? "");
 	const prefixes = ids.map((id) => pkgPathPrefix(index, id)).filter((prefix) => prefix !== "");
-	const bySymbol = symbols.length > 0 ? (index.calls ?? []).filter((edge) => symbols.some((symbol) => edge.from === symbol || edge.to === symbol)).slice(0, 20).map((edge) => edgeToString(edge, prefixes, index.root)) : [];
-	const edges = bySymbol.length > 0 ? bySymbol : packageEdges(index, ids, 15, index.root);
+	const calls = resolved !== void 0 && resolved.length > 0 ? resolved.map((call) => ({
+		from: call.fromSymbol,
+		to: call.toSymbol ?? call.toFile,
+		fromFile: call.fromFile,
+		line: call.line
+	})) : index.calls ?? [];
+	const bySymbol = symbols.length > 0 ? calls.filter((edge) => symbols.some((symbol) => edge.from === symbol || edge.to === symbol)).slice(0, 20).map((edge) => edgeToString(edge, prefixes, index.root)) : [];
+	const edges = bySymbol.length > 0 ? bySymbol : packageEdges(calls, index, ids, 15, index.root);
 	return `工作区根：${index.root}\n涉及包的类方法（供引用真实方法名）：\n${summary}\n\n相关真实调用边（含调用点文件行号）：\n${edges.length > 0 ? edges.join("\n") : "（无调用边记录——只能基于摘要推断，请标注【推断】）"}`;
 }
 /** One short method line per package: `- id（lang）方法：Class{a, b}…`. */
@@ -6571,9 +6613,9 @@ function edgeToString(edge, prefixes, root) {
 	return `- ${edge.from ?? "?"} → ${edge.to}（${rel}${edge.line !== void 0 ? `:${edge.line}` : ""}）`;
 }
 /** The two packages' own call edges, package-relative paths, tight cap. */
-function packageEdges(index, ids, cap, root) {
+function packageEdges(calls, index, ids, cap, root) {
 	const prefixes = ids.map((id) => pkgPathPrefix(index, id)).filter((prefix) => prefix !== "");
-	return (index.calls ?? []).filter((edge) => prefixes.some((prefix) => edge.fromFile.startsWith(prefix))).slice(0, cap).map((edge) => edgeToString(edge, prefixes, root));
+	return calls.filter((edge) => prefixes.some((prefix) => edge.fromFile.startsWith(prefix))).slice(0, cap).map((edge) => edgeToString(edge, prefixes, root));
 }
 /**
 * Build the session message that asks the agent to draw ONE dynamic detail
@@ -6590,9 +6632,9 @@ function packageEdges(index, ids, cap, root) {
 *   标题大纲，overview 分支注入为【文档声称】（预期，非结论）。
 * @returns the user-message text.
 */
-function buildDynamicFigurePrompt(kind, index, language, figId, target, mermaidSource, blurbs, existing, claims) {
+function buildDynamicFigurePrompt(kind, index, language, figId, target, mermaidSource, blurbs, existing, claims, resolved) {
 	const mission = kind === "seq-edge" ? `主流程时序中有一条消息 ${target.from ?? "?"} → ${target.to ?? "?"}（${target.label ?? ""}）。请钻取这两个包之间的【方法级调用时序】，输出 mermaid sequenceDiagram（参与者用包 id；消息 label 尽量引用真实方法名与文件，如 \`Svc.handle（api.ts:41）\`；只使用下面摘要/调用边中的事实）。` : kind === "flow-subgraph" ? `当前流程图中有一个阶段子块「${target.stage ?? "?"}」。请展开该子块，生成一张更详细的 flowchart 图：保留子块内的节点与边，补充子块内部的步骤细节（仅基于代码事实；源码中没有证据的环节必须标注【推断】）。` : "请为当前工作区绘制一张【架构总览图】（flowchart）：先选出构成项目核心的 4-12 个包作为节点；用 subgraph 按职责分层（如 入口/调度/能力/数据/外部接口，按项目实际调整）；边表达关键依赖、数据流或事件流，并在边上标注类型（如 |import|、|数据流|、|事件流|）；仅基于下面的职责与摘要事实，没有证据的环节必须标注【推断】。";
-	const context = kind === "seq-edge" ? seqEdgeFacts(index, target) : kind === "flow-subgraph" ? flowSubgraphFacts(index, mermaidSource ?? "", target.stage ?? "") : overviewFacts(index, blurbs ?? {});
+	const context = kind === "seq-edge" ? seqEdgeFacts(index, target, resolved) : kind === "flow-subgraph" ? flowSubgraphFacts(index, mermaidSource ?? "", target.stage ?? "") : overviewFacts(index, blurbs ?? {});
 	const existingBlock = existing !== void 0 && existing.diagram !== void 0 && existing.diagram !== "" ? `\n该目标已有一张下钻图（同族复用，请保持目标一致，在现有图上扩展/重画细节，图类型可不变或按需调整）：\n标题：${existing.title ?? ""}\n现有图（mermaid）：\n${existing.diagram}${existing.summary !== void 0 && existing.summary !== "" ? `\n现有概要：${existing.summary}` : ""}\n` : "";
 	const claimBlock = kind === "overview" && claims !== void 0 && claims !== "" ? `\n【文档声称】该项目文档自述的架构分层（这是"预期"不是"结论"——请参考其分层思路与术语，但以代码事实为准，冲突时以代码事实为准）：\n${claims}\n` : "";
 	const syntaxRule = kind === "seq-edge" ? "" : `${MERMAID_SYNTAX_RULE}\n`;
@@ -6980,9 +7022,11 @@ async function figureFollowUp(ctx, fs, root, sessionId, index, request, sandboxP
 	const methods = request.methodLevel === true;
 	const angle = request.angle ?? "event";
 	try {
+		const resolved = await preciseCallsIf(ctx, fs, index, methods, sandboxPolicy);
 		const summary = indexSummary(index, {
 			fields: { deps: false },
-			methods
+			methods,
+			...resolved === void 0 ? {} : { resolved }
 		});
 		const existing = await existingText(fs, root, kind, language, angle, methods);
 		const text = await llmText(ctx, root, sessionId, followUpPrompt(kind, language, request.followUp, summary, existing), .3, void 0, `followup-${kind}`, signal);
@@ -8735,7 +8779,7 @@ let ArchLensService = (() => {
 				const angle = request.kind === "flow" ? request.angle ?? "event" : void 0;
 				const methodLevel = request.methodLevel === true;
 				const figId = `fig-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-				const prompt = buildFigurePrompt(kind, index, language, figId, angle, methodLevel);
+				const prompt = buildFigurePrompt(kind, index, language, figId, angle, methodLevel, await preciseCallsIf(this.ctx, this.ctx.fs, index, methodLevel, this.sessionPolicy()));
 				const usageStart = this.sessionUsageSnapshot(this.targetSessionId);
 				this.pendingFigures.set(figId, {
 					figId,
@@ -8786,7 +8830,8 @@ let ArchLensService = (() => {
 				const existing = await this.readDynamicFigureFromDisk(root, kind, targetKey, language);
 				const duties = kind === "overview" ? await this.dutyFactsForFigure(root, language) : void 0;
 				const claims = kind === "overview" ? await collectClaimOutlines(this.ctx.fs, root, language) : void 0;
-				const prompt = buildDynamicFigurePrompt(kind, index, language, figId, request.target, request.context?.mermaid, duties, existing ?? void 0, claims);
+				const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, true, this.sessionPolicy());
+				const prompt = buildDynamicFigurePrompt(kind, index, language, figId, request.target, request.context?.mermaid, duties, existing ?? void 0, claims, resolved);
 				const usageStart = this.sessionUsageSnapshot(this.targetSessionId);
 				this.pendingFigures.set(figId, {
 					figId,

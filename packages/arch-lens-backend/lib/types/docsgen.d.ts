@@ -12,7 +12,7 @@ import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { ReasoningEffortId, StreamChunk } from '@deepseek-ai/dsh-llm';
-import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 /** The route's advertised reasoning capability (detached shape, testable). */
 export interface ReasoningCapability {
     /** Supported efforts in adapter-preferred display order. */
@@ -73,6 +73,12 @@ export interface IndexSummaryOptions {
      * NEVER enabled on the shared profile summary — method facts multiply
      * tokens, so they are assembled only for the figure that asked. */
     methods?: boolean;
+    /** Compiler-resolved call edges (`codeResolve`). When present they REPLACE
+     * the syntax-level `index.calls` in the method-level edge block: both
+     * endpoints are declaration files, so the model cites real symbol chains
+     * instead of name-matched guesses. Callers pass this only in method-level
+     * mode; without it the summary stays exactly as before. */
+    resolved?: readonly ResolvedCall[];
     /** Max packages included (default 60). */
     maxPackages?: number;
     /** Max deps listed per package (default 6). */

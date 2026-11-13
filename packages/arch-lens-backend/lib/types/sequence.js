@@ -26,7 +26,8 @@ import { DOC_READ_BYTES, HEADING_RE, resolveDocSet } from "./concept.js";
 import { writeStructuredCache } from "./docsgen.js";
 import { ensureAnalysisProfile } from "./analysis.js";
 import { importEdges } from "./mermaid.js";
-import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget, workspaceFilesOf } from "./symbols.js";
+import { buildSymbolTable, normalizePath, packageOfPath, resolveCallTarget } from "./symbols.js";
+import { preciseCalls } from "./precise.js";
 /** Cache file base name for the sequence figure (same file as LLM writes). */
 const SEQ_CACHE = '.arch-lens-sequence';
 /** Keep cache file names filesystem-safe (language + method level). */
@@ -535,42 +536,5 @@ export async function resolveSequence(ctx, fs, root, sessionId, index, language,
         return { source: 'flow', messages: generated };
     }
     return null;
-}
-/**
- * Compiler-resolved call edges for this workspace, or undefined when the
- * `codeResolve` service is absent, has no adapter for the language, or fails.
- * Precision is an enhancement: every failure path degrades to the syntax-level
- * graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
- * @param ctx - host context carrying the optional codeResolve service.
- * @param fs - filesystem service (cache + facts version).
- * @param root - workspace root.
- * @param index - the syntax-level index (package/file inventory).
- * @param sandboxPolicy - session-scoped policy for the resolver cache write.
- * @returns resolved calls, or undefined to keep the syntax-level graph.
- */
-export async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
-    const language = index.language === 'typescript' || index.language === 'python' ? index.language : undefined;
-    if (language === undefined)
-        return undefined;
-    const resolver = ctx.get('codeResolve');
-    if (resolver === undefined || !resolver.available(language))
-        return undefined;
-    try {
-        const factsVersion = await readFactVersion(fs, root);
-        const outcome = await resolver.resolve({
-            root,
-            language,
-            packages: index.packages,
-            files: workspaceFilesOf(index, language),
-            factsVersion,
-            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
-        });
-        debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === undefined ? '' : ` notes=${outcome.notes.join('; ')}`}`);
-        return outcome.calls.length === 0 && outcome.notes === undefined ? undefined : outcome;
-    }
-    catch (error) {
-        debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);
-        return undefined;
-    }
 }
 //# sourceMappingURL=sequence.js.map

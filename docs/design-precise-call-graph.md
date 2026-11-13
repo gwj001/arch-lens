@@ -14,6 +14,7 @@
 | 调用图链接入（精确边优先，L1/import 回退） | ✅ 后端链路已接（`sequence.ts` 的 `prefer='code'` 分支 + `callGraph` RPC） |
 | UI 展示（「调用关系图」页签 + 徽章 + 讲解引用文案） | ✅ 已切精确边（`source: 'precise' \| 'imports'` 驱动徽章） |
 | 方法级等待/进度条 | ✅ 等待秒表 + 超预算提示（`partial`）；进度条未做 |
+| 方法级事实（🔬 图 / 追问 / 悬停下钻） | ✅ 已接入（`indexSummary({resolved})` + 5 处调用点） |
 | Java 适配器 | ⏳ 未做（等需求） |
 
 **运行期约束（踩过的坑）**：provider 里**不能 value-import** seam 新增的类。DSH 从源码

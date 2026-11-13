@@ -8,6 +8,7 @@
 import { readFactVersion, readVersionedCache, writeVersionedCache } from "./fact-cache.js";
 import { specCacheName, writeFigure } from "./figures.js";
 import { indexSummary, llmText } from "./docsgen.js";
+import { preciseCallsIf } from "./precise.js";
 import { coreFlowchart } from "./mermaid.js";
 import { dynamicFigureCacheName, extractDynamicDiagram } from "./session-figure.js";
 /** Follow-up entity kind → the registry entity id ('overview' is a dynamic
@@ -208,7 +209,8 @@ export async function figureFollowUp(ctx, fs, root, sessionId, index, request, s
     const methods = request.methodLevel === true;
     const angle = request.angle ?? 'event';
     try {
-        const summary = indexSummary(index, { fields: { deps: false }, methods });
+        const resolved = await preciseCallsIf(ctx, fs, index, methods, sandboxPolicy);
+        const summary = indexSummary(index, { fields: { deps: false }, methods, ...(resolved === undefined ? {} : { resolved }) });
         const existing = await existingText(fs, root, kind, language, angle, methods);
         const text = await llmText(ctx, root, sessionId, followUpPrompt(kind, language, request.followUp, summary, existing), 0.3, undefined, `followup-${kind}`, signal);
         if (text === '')

@@ -11,7 +11,7 @@
  */
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
-import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 import type { EntityFigureId } from './figures.ts';
 import type { FlowAngle } from './types.ts';
 /** Figure kinds the session turn can produce (wire kinds mapped to cache kinds). */
@@ -95,7 +95,7 @@ export declare function figureCacheName(kind: SessionFigureKind, language: strin
  * @param methodLevel - 🔬 method-level summary (methods + call edges).
  * @returns the user-message text.
  */
-export declare function buildFigurePrompt(kind: SessionFigureKind, index: CodeIndexResult, language: string, figId: string, angle?: FlowAngle, methodLevel?: boolean): string;
+export declare function buildFigurePrompt(kind: SessionFigureKind, index: CodeIndexResult, language: string, figId: string, angle?: FlowAngle, methodLevel?: boolean, resolved?: readonly ResolvedCall[]): string;
 /**
  * Find the answer's JSON object that carries the expected figId. Tolerates
  * prose, fenced ```json blocks and multiple JSON candidates (scans the last
@@ -148,7 +148,7 @@ export declare function buildDynamicFigurePrompt(kind: DynamicFigureKind, index:
     title?: string;
     diagram?: string;
     summary?: string;
-}, claims?: string): string;
+}, claims?: string, resolved?: readonly ResolvedCall[]): string;
 /** Extract the diagram body from a dynamic answer ({title?, diagram}): strips
  * fences and stray prose, keeps the first diagram statement, repairs edge
  * labels. @returns the clean value, or undefined when unusable. */

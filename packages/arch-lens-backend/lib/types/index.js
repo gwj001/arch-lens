@@ -61,7 +61,9 @@ import { flowDiagram, readFlow } from "./flow.js";
 import { readStructuredCache, writeStructuredCache } from "./docsgen.js";
 import { generateDocChapters, chapterExplainDeps, CHAPTER_REQUIRES } from "./docchapter.js";
 import { writeExplainCache } from "./explain-cache.js";
-import { readSequence, preciseCalls } from "./sequence.js";
+import { readSequence } from "./sequence.js";
+import { preciseCalls } from "./precise.js";
+import { preciseCallsIf } from "./precise.js";
 import { aggregatePackageCalls } from "./symbols.js";
 import { dependencyFlowchart, entityErDiagram, importEdges, importFlowchart, packageErDiagram, coreFlowchartFromGraph, coreErDiagramFromGraph, overviewFigureFromGraph } from "./mermaid.js";
 import { coreGraph, readCore } from "./core.js";
@@ -1354,7 +1356,8 @@ let ArchLensService = (() => {
                 const angle = request.kind === 'flow' ? request.angle ?? 'event' : undefined;
                 const methodLevel = request.methodLevel === true;
                 const figId = `fig-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-                const prompt = buildFigurePrompt(kind, index, language, figId, angle, methodLevel);
+                const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, methodLevel, this.sessionPolicy());
+                const prompt = buildFigurePrompt(kind, index, language, figId, angle, methodLevel, resolved);
                 const usageStart = this.sessionUsageSnapshot(this.targetSessionId);
                 this.pendingFigures.set(figId, {
                     figId,
@@ -1422,7 +1425,8 @@ let ArchLensService = (() => {
                 const claims = kind === 'overview'
                     ? await collectClaimOutlines(this.ctx.fs, root, language)
                     : undefined;
-                const prompt = buildDynamicFigurePrompt(kind, index, language, figId, request.target, request.context?.mermaid, duties, existing ?? undefined, claims);
+                const resolved = await preciseCallsIf(this.ctx, this.ctx.fs, index, true, this.sessionPolicy());
+                const prompt = buildDynamicFigurePrompt(kind, index, language, figId, request.target, request.context?.mermaid, duties, existing ?? undefined, claims, resolved);
                 const usageStart = this.sessionUsageSnapshot(this.targetSessionId);
                 this.pendingFigures.set(figId, {
                     figId,

@@ -29,6 +29,13 @@
   - 运行期注意：provider **不能** value-import seam 的新类（DSH 从源码启动时 tsx 的
     `paths` 会把 `@deepseek-ai/*` 解析到 harness 旧副本，缺符号会让整行插件装不起来），
     因此服务本地继承 cordis `Service`，seam 类型仅作 type-only 引用。
+  - **方法级（🔬）事实也走精确边**：`indexSummary` 新增可选 `resolved`，在方法级模式下
+    用编译器解析的 `符号 → 符号（file:line）` 替换名字匹配的调用边（按符号对去重，
+    预算仍为 120 条，体积 +6% 但每条都指向真实声明）；接入点：`writeStructuredCache`
+    （时序/事件归纳）、`core` 核心包选择、`flow` 流程归纳、`followup` 追问、以及
+    `buildFigurePrompt` / 悬停下钻 `buildDynamicFigurePrompt`。实体级路径不付这份开销。
+  - `preciseCalls` 抽到独立模块 `precise.ts`（避免 `sequence → docsgen` 循环依赖），
+    并新增 `preciseCallsIf` 便捷入口（仅方法级才解析）。
 - `scripts/upgrade-dsh.ps1`：**DSH 升级后一键对齐基线**。一条命令完成
   「解析目标版本 → 重抄 vendored typert-protocol → 重写五处清单（dev 固定版本 /
   peer 改 `^<版本>`）→ 同步 typert 生成器补丁与 `pnpm-workspace.yaml` →

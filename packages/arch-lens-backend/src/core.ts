@@ -20,6 +20,7 @@ import { readFactVersion, readStalePrior, readVersionedCache } from './fact-cach
 import { writeFigure } from './figures.ts'
 import type { ArchLensCoreGraph } from './types.ts'
 import { importEdges } from './mermaid.ts'
+import { preciseCallsIf } from './precise.ts'
 import { indexSummary, llmText } from './docsgen.ts'
 import { ensureAnalysisProfile } from './analysis.ts'
 import { generationSignal } from './abort.ts'
@@ -92,6 +93,7 @@ function extractCoreJson(text: string): unknown {
  * `priorIds` (phase 1) seeds revision with the stale selection — validateIds
  * drops anything the new index no longer contains, so anchoring is bounded. */
 async function llmPick(ctx: Context, index: CodeIndexResult, sessionId: SessionId | null, language: string, signal?: AbortSignal, methods = false, priorIds: readonly string[] = []): Promise<string[]> {
+  const resolved = await preciseCallsIf(ctx, ctx.fs, index, methods)
   const priorLine = priorIds.length > 0
     ? `上一版核心包（依据旧事实选出，仅作参照：保留仍成立的、删去摘要中已不存在的、补上新事实需要的）：${priorIds.join('、')}\n`
     : ''
@@ -102,7 +104,7 @@ async function llmPick(ctx: Context, index: CodeIndexResult, sessionId: SessionI
     + `输出语言：${language}。\n`
     + `严格按以下格式输出，不要输出其他内容：\n`
     + `{"core": ["id1", "id2", ...]}\n\n`
-    + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods })}`
+    + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods, ...(resolved === undefined ? {} : { resolved }) })}`
   const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'core', signal)
   return validateIds(index, extractCoreJson(out))
 }

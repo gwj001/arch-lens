@@ -13,6 +13,7 @@ import { CACHE_DIR } from "./cache-dir.js";
 import { readFactVersion, readStalePrior, readVersionedCache } from "./fact-cache.js";
 import { writeFigure } from "./figures.js";
 import { importEdges } from "./mermaid.js";
+import { preciseCallsIf } from "./precise.js";
 import { indexSummary, llmText } from "./docsgen.js";
 import { ensureAnalysisProfile } from "./analysis.js";
 import { generationSignal } from "./abort.js";
@@ -88,6 +89,7 @@ function extractCoreJson(text) {
  * `priorIds` (phase 1) seeds revision with the stale selection — validateIds
  * drops anything the new index no longer contains, so anchoring is bounded. */
 async function llmPick(ctx, index, sessionId, language, signal, methods = false, priorIds = []) {
+    const resolved = await preciseCallsIf(ctx, ctx.fs, index, methods);
     const priorLine = priorIds.length > 0
         ? `上一版核心包（依据旧事实选出，仅作参照：保留仍成立的、删去摘要中已不存在的、补上新事实需要的）：${priorIds.join('、')}\n`
         : '';
@@ -98,7 +100,7 @@ async function llmPick(ctx, index, sessionId, language, signal, methods = false,
         + `输出语言：${language}。\n`
         + `严格按以下格式输出，不要输出其他内容：\n`
         + `{"core": ["id1", "id2", ...]}\n\n`
-        + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods })}`;
+        + `项目摘要：\n${indexSummary(index, { fields: { deps: false }, methods, ...(resolved === undefined ? {} : { resolved }) })}`;
     const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'core', signal);
     return validateIds(index, extractCoreJson(out));
 }

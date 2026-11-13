@@ -15,6 +15,7 @@ import { readFactVersion, readVersionedCache, writeVersionedCache } from './fact
 import { specCacheName, writeFigure } from './figures.ts'
 import type { EntityFigureId } from './figures.ts'
 import { indexSummary, llmText } from './docsgen.ts'
+import { preciseCallsIf } from './precise.ts'
 import { coreFlowchart } from './mermaid.ts'
 import { dynamicFigureCacheName, extractDynamicDiagram } from './session-figure.ts'
 import type {
@@ -241,7 +242,8 @@ export async function figureFollowUp(
   const methods = request.methodLevel === true
   const angle = request.angle ?? 'event'
   try {
-    const summary = indexSummary(index, { fields: { deps: false }, methods })
+    const resolved = await preciseCallsIf(ctx, fs, index, methods, sandboxPolicy)
+    const summary = indexSummary(index, { fields: { deps: false }, methods, ...(resolved === undefined ? {} : { resolved }) })
     const existing = await existingText(fs, root, kind, language, angle, methods)
     const text = await llmText(ctx, root, sessionId, followUpPrompt(kind, language, request.followUp, summary, existing), 0.3, undefined, `followup-${kind}`, signal)
     if (text === '') return { error: 'follow-up generation returned empty text' }

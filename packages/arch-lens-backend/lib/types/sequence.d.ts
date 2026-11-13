@@ -21,7 +21,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
-import type { CodeIndexResult, ResolveOutcome, ResolvedCall } from '@deepseek-ai/dsh-code-index';
+import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensSequenceResult, ArchLensSequenceMessage } from './types.ts';
 /**
  * Stage 1 (code): derive the call-graph figure from real source-level call
@@ -115,17 +115,4 @@ export declare function readSequence(fs: FileSystem, root: string, language: str
  * @returns the figure, or null when no stage produced usable data.
  */
 export declare function resolveSequence(ctx: Context, fs: FileSystem, root: string, sessionId: SessionId | null, index: CodeIndexResult, language: string, sandboxPolicy?: SandboxExecutionPolicy, prefer?: 'code' | 'flow', methodLevel?: boolean, force?: boolean): Promise<ArchLensSequenceResult | null>;
-/**
- * Compiler-resolved call edges for this workspace, or undefined when the
- * `codeResolve` service is absent, has no adapter for the language, or fails.
- * Precision is an enhancement: every failure path degrades to the syntax-level
- * graph, and the disk cache (keyed by factsVersion) makes the second call cheap.
- * @param ctx - host context carrying the optional codeResolve service.
- * @param fs - filesystem service (cache + facts version).
- * @param root - workspace root.
- * @param index - the syntax-level index (package/file inventory).
- * @param sandboxPolicy - session-scoped policy for the resolver cache write.
- * @returns resolved calls, or undefined to keep the syntax-level graph.
- */
-export declare function preciseCalls(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, sandboxPolicy?: SandboxExecutionPolicy): Promise<ResolveOutcome | undefined>;
 //# sourceMappingURL=sequence.d.ts.map
