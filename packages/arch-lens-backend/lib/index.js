@@ -3473,7 +3473,7 @@ async function resolveSequence(ctx, fs, root, sessionId, index, language, sandbo
 	debug(`[arch-lens] resolveSequence: prefer=${prefer} force=${force} calls=${index.calls?.length ?? 0} packages=${index.packages.length}`);
 	if (prefer === "code") {
 		const resolved = await preciseCalls(ctx, fs, root, index, sandboxPolicy);
-		const fromCalls = buildSequenceFromCalls(index, language, resolved);
+		const fromCalls = buildSequenceFromCalls(index, language, resolved?.calls);
 		if (fromCalls !== null) {
 			debug(`[arch-lens] resolveSequence: source=code (${fromCalls.messages.length} messages${resolved === void 0 ? "" : ", precise"})`);
 			return fromCalls;
@@ -3556,7 +3556,7 @@ async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
 			...sandboxPolicy === void 0 ? {} : { sandboxPolicy }
 		});
 		debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === void 0 ? "" : ` notes=${outcome.notes.join("; ")}`}`);
-		return outcome.calls.length === 0 ? void 0 : outcome.calls;
+		return outcome.calls.length === 0 && outcome.notes === void 0 ? void 0 : outcome;
 	} catch (error) {
 		debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);
 		return;
@@ -8267,8 +8267,8 @@ let ArchLensService = (() => {
 				const facts = await readIndexFacts(this.ctx.fs, root);
 				if ("error" in facts) return facts;
 				const precise = await preciseCalls(this.ctx, this.ctx.fs, root, facts.index, this.sessionPolicy());
-				if (precise !== void 0) {
-					const pairs = aggregatePackageCalls(facts.index, precise);
+				if (precise !== void 0 && precise.calls.length > 0) {
+					const pairs = aggregatePackageCalls(facts.index, precise.calls);
 					if (pairs.length > 0) {
 						const verb = request.language === "English" ? "calls" : "调用";
 						return {
@@ -8281,7 +8281,8 @@ let ArchLensService = (() => {
 									to: pair.to,
 									label: symbols.length === 0 ? `${verb} ${pair.to}` : `${verb} ${symbols.join(", ")}`
 								};
-							})
+							}),
+							...precise.notes?.some((note) => /budget/i.test(note)) === true ? { partial: true } : {}
 						};
 					}
 				}

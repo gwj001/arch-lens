@@ -24,7 +24,8 @@
   - 调用图链（`prefer='code'`）优先用精确边，无精确边时回落 L1 符号表，再回落
     import 引用视图；**「调用关系图」页签**同样优先精确边（按包聚合、边标签带被调
     符号，如「调用 Remote, TypertRemoteService」），徽章区分「🎯 精确调用图（编译器
-    解析）」与「🔍 import 引用边」，讲解引用文案随 `source` 切换。
+    解析）」与「🔍 import 引用边」，讲解引用文案随 `source` 切换；首次解析有带秒表
+    的等待态，超出预算时提示「当前展示已解析的部分」（`partial` 标记）。
   - 运行期注意：provider **不能** value-import seam 的新类（DSH 从源码启动时 tsx 的
     `paths` 会把 `@deepseek-ai/*` 解析到 harness 旧副本，缺符号会让整行插件装不起来），
     因此服务本地继承 cordis `Service`，seam 类型仅作 type-only 引用。

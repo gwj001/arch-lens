@@ -14678,7 +14678,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				"from": string$2(),
 				"to": string$2(),
 				"label": string$2()
-			}))
+			})),
+			"partial": boolean$1().optional().describe("True when the precise pass hit its budget: edges are a partial set.")
 		}), object$2({ "error": string$2() })]);
 		let _deepseek_ai_dsh_arch_lens_backend_archLens_cancelFollowUp_result$schema$value;
 		const _deepseek_ai_dsh_arch_lens_backend_archLens_cancelFollowUp_result$schema = () => _deepseek_ai_dsh_arch_lens_backend_archLens_cancelFollowUp_result$schema$value ??= object$2({ "ok": boolean$1() });
@@ -14722,7 +14723,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				"desc": string$2(),
 				"inside": string$2().optional(),
 				"pkg": string$2().optional(),
-				"children": array$3(lazy(() => ArchLensConceptNodeRemoteCodec$schema3())).optional(),
+				"children": array$3(lazy(() => ArchLensConceptNodeRemoteCodec$schema())).optional(),
 				"source": union$1([literal("flow"), literal("doc")]).optional().describe("'doc' = extracted from an architecture doc; 'flow' = LLM-induced from code metadata."),
 				"ref": string$2().optional().describe("Source anchor: doc path + heading (e.g. \"docs/architecture.md#Profiles-and-bundles\")."),
 				"sourceText": string$2().optional().describe("The section's full original text (bounded) — the evidence for explains.")
@@ -14869,7 +14870,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				"desc": string$2(),
 				"inside": string$2().optional(),
 				"pkg": string$2().optional(),
-				"children": array$3(lazy(() => ArchLensConceptNodeRemoteCodec$schema2())).optional(),
+				"children": array$3(lazy(() => ArchLensConceptNodeRemoteCodec$schema3())).optional(),
 				"source": union$1([literal("flow"), literal("doc")]).optional().describe("'doc' = extracted from an architecture doc; 'flow' = LLM-induced from code metadata."),
 				"ref": string$2().optional().describe("Source anchor: doc path + heading (e.g. \"docs/architecture.md#Profiles-and-bundles\")."),
 				"sourceText": string$2().optional().describe("The section's full original text (bounded) — the evidence for explains.")
@@ -15447,7 +15448,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					"desc": string$2(),
 					"inside": string$2().optional(),
 					"pkg": string$2().optional(),
-					"children": array$3(lazy(() => ArchLensConceptNodeRemoteCodec$schema())).optional(),
+					"children": array$3(lazy(() => ArchLensConceptNodeRemoteCodec$schema2())).optional(),
 					"source": union$1([literal("flow"), literal("doc")]).optional().describe("'doc' = extracted from an architecture doc; 'flow' = LLM-induced from code metadata."),
 					"ref": string$2().optional().describe("Source anchor: doc path + heading (e.g. \"docs/architecture.md#Profiles-and-bundles\")."),
 					"sourceText": string$2().optional().describe("The section's full original text (bounded) — the evidence for explains.")
@@ -15810,7 +15811,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1981,
+						"line": 1990,
 						"column": 9
 					}
 				},
@@ -15879,7 +15880,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1911,
+						"line": 1920,
 						"column": 9
 					}
 				},
@@ -15903,7 +15904,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1928,
+						"line": 1937,
 						"column": 9
 					}
 				},
@@ -15999,7 +16000,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 996,
+						"line": 1005,
 						"column": 9
 					}
 				},
@@ -16043,7 +16044,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1592,
+						"line": 1601,
 						"column": 9
 					}
 				},
@@ -16087,7 +16088,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1843,
+						"line": 1852,
 						"column": 9
 					}
 				},
@@ -16130,7 +16131,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1717,
+						"line": 1726,
 						"column": 9
 					}
 				},
@@ -16183,7 +16184,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1542,
+						"line": 1551,
 						"column": 9
 					}
 				},
@@ -16250,7 +16251,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1480,
+						"line": 1489,
 						"column": 9
 					}
 				},
@@ -16317,7 +16318,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1510,
+						"line": 1519,
 						"column": 9
 					}
 				},
@@ -16416,7 +16417,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1359,
+						"line": 1368,
 						"column": 9
 					}
 				},
@@ -16505,7 +16506,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1943,
+						"line": 1952,
 						"column": 9
 					}
 				},
@@ -16588,7 +16589,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1881,
+						"line": 1890,
 						"column": 9
 					}
 				},
@@ -16640,7 +16641,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1420,
+						"line": 1429,
 						"column": 9
 					}
 				},
@@ -16721,7 +16722,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1298,
+						"line": 1307,
 						"column": 9
 					}
 				},
@@ -16772,7 +16773,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1763,
+						"line": 1772,
 						"column": 9
 					}
 				},
@@ -16831,7 +16832,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1964,
+						"line": 1973,
 						"column": 9
 					}
 				},
@@ -16927,7 +16928,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1018,
+						"line": 1027,
 						"column": 9
 					}
 				},
@@ -16960,7 +16961,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1280,
+						"line": 1289,
 						"column": 9
 					}
 				},
@@ -17019,7 +17020,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1248,
+						"line": 1257,
 						"column": 9
 					}
 				},
@@ -17112,7 +17113,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1264,
+						"line": 1273,
 						"column": 9
 					}
 				},
@@ -17176,7 +17177,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1216,
+						"line": 1225,
 						"column": 9
 					}
 				},
@@ -17279,7 +17280,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2059,
+						"line": 2068,
 						"column": 9
 					}
 				},
@@ -17338,7 +17339,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 889,
+						"line": 898,
 						"column": 9
 					}
 				},
@@ -17522,7 +17523,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2094,
+						"line": 2103,
 						"column": 9
 					}
 				},
@@ -17586,7 +17587,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 916,
+						"line": 925,
 						"column": 9
 					}
 				},
@@ -17637,7 +17638,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2027,
+						"line": 2036,
 						"column": 9
 					}
 				},
@@ -17656,7 +17657,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2042,
+						"line": 2051,
 						"column": 9
 					}
 				},
@@ -17705,7 +17706,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2129,
+						"line": 2138,
 						"column": 9
 					}
 				},
@@ -17784,7 +17785,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2150,
+						"line": 2159,
 						"column": 9
 					}
 				},
@@ -17895,7 +17896,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1077,
+						"line": 1086,
 						"column": 9
 					}
 				},
@@ -17946,7 +17947,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1802,
+						"line": 1811,
 						"column": 9
 					}
 				},
@@ -17997,7 +17998,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 1055,
+						"line": 1064,
 						"column": 9
 					}
 				},
@@ -18097,7 +18098,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					},
 					sourceLocation: {
 						"file": "packages/arch-lens-backend/src/index.ts",
-						"line": 2003,
+						"line": 2012,
 						"column": 9
 					}
 				}
@@ -18353,6 +18354,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				seqAIBadge: "🤖 AI 归纳（非权威，主流程时序）",
 				callGraphSource: "真实 import 引用边（非 AI，来自代码索引）",
 				callGraphPreciseSource: "真实调用边（符号级，编译器解析，非 AI）",
+				callGraphResolving: "正在精确解析调用关系（编译器前端，首次约数秒）… {s}s",
+				callGraphPartial: "精确解析未完成（超出预算），当前展示已解析的部分",
 				generating: "生成{t}…",
 				indexingCopy: "正在生成源码级依赖图（首次索引约 1-2 分钟，自动重试中…）",
 				failLoad: "{t}加载失败：{msg}",
@@ -18556,6 +18559,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				seqAIBadge: "🤖 AI-induced (non-authoritative, main-flow sequence)",
 				callGraphSource: "Real import reference edges (no AI, from the code index)",
 				callGraphPreciseSource: "Real call edges (symbol-level, compiler-resolved, no AI)",
+				callGraphResolving: "Resolving precise call edges (compiler frontend; a few seconds on first run)… {s}s",
+				callGraphPartial: "Precise resolution hit its budget; showing the edges it completed",
 				generating: "Generating {t}…",
 				indexingCopy: "Building source-level graph (first index takes 1-2 min; auto-retrying…)",
 				failLoad: "{t} failed: {msg}",
@@ -221382,7 +221387,21 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 			const [callGraphState, setCallGraphState] = (0, react.useState)(null);
 			/** 当前图是否来自精确解析（决定徽章文案）。 */
 			const [callGraphPrecise, setCallGraphPrecise] = (0, react.useState)(false);
+			/** 精确解析超出预算，边集是部分结果。 */
+			const [callGraphPartial, setCallGraphPartial] = (0, react.useState)(false);
+			/** 首次精确解析要数秒：给等待态一个秒表，避免"卡住了"的观感。 */
+			const [callGraphLoading, setCallGraphLoading] = (0, react.useState)(false);
+			const [callGraphElapsed, setCallGraphElapsed] = (0, react.useState)(0);
 			const [callGraphError, setCallGraphError] = (0, react.useState)(null);
+			(0, react.useEffect)(() => {
+				if (!callGraphLoading) {
+					setCallGraphElapsed(0);
+					return;
+				}
+				const started = Date.now();
+				const timer = setInterval(() => setCallGraphElapsed(Math.floor((Date.now() - started) / 1e3)), 1e3);
+				return () => clearInterval(timer);
+			}, [callGraphLoading]);
 			const [seqView, setSeqView] = (0, react.useState)("code");
 			const [eventsState, setEventsState] = (0, react.useState)(null);
 			const [eventsMethodsState, setEventsMethodsState] = (0, react.useState)(null);
@@ -221614,14 +221633,18 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 					if (generation !== generationRef.current) return;
 					if (data !== null && !("error" in data)) setSequenceFlowState(data);
 				}).catch(() => {});
+				setCallGraphLoading(true);
 				directRemote("callGraph", { request: { language } }).then((data) => {
 					if (generation !== generationRef.current) return;
 					if (data !== null && "ok" in data && data.ok) {
 						setCallGraphState(data.edges);
 						setCallGraphPrecise(data.source === "precise");
+						setCallGraphPartial(data.partial === true);
 						setCallGraphError(null);
 					} else if (data !== null && "error" in data) setCallGraphError(data.error);
-				}).catch(() => setCallGraphError("调用关系图加载失败"));
+				}).catch(() => setCallGraphError("调用关系图加载失败")).finally(() => {
+					if (generation === generationRef.current) setCallGraphLoading(false);
+				});
 			};
 			/** Re-pull EVERY figure for the current workspace root, no backend invalidation. */
 			const loadAllFigures = () => {
@@ -223548,14 +223571,14 @@ ${prefix}${Math.round(value * 100) / 100}${suffix}`;
 					}, ui(language, "viewFlow")), (0, react.createElement)("button", {
 						className: arch_view_module_css_default.btn,
 						onClick: () => openFollowUp("seq")
-					}, ui(language, "followUpBtn"))), seqView === "code" ? callGraphState !== null ? (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, ui(language, callGraphPrecise ? "seqPreciseBadge" : "seqCodeBadge")), (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, ui(language, callGraphPrecise ? "callGraphPreciseSource" : "callGraphSource"))), (0, react.createElement)(MermaidView, {
+					}, ui(language, "followUpBtn"))), seqView === "code" ? callGraphState !== null ? (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, ui(language, callGraphPrecise ? "seqPreciseBadge" : "seqCodeBadge")), (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, ui(language, callGraphPrecise ? "callGraphPreciseSource" : "callGraphSource"))), callGraphPartial ? (0, react.createElement)("div", { className: arch_view_module_css_default.notice }, ui(language, "callGraphPartial")) : null, (0, react.createElement)(MermaidView, {
 						key: "callgraph",
 						source: callGraphToMermaid(callGraphState, language),
 						onNodeContext: (label, kind) => selectFollowUpTarget("seq", {
 							kind,
 							label
 						})
-					})) : callGraphError !== null ? (0, react.createElement)("div", { className: arch_view_module_css_default.notice }, callGraphError) : (0, react.createElement)("div", { className: arch_view_module_css_default.loading }, ui(language, "loadingFlow")) : sequenceFlowState === null ? noData : (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, sequenceFlowState.source === "code" ? ui(language, "seqCodeBadge") : sequenceFlowState.source === "doc" ? ui(language, "seqDocBadge") : ui(language, "seqAIBadge")), sequenceFlowState.ref !== void 0 ? (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, sequenceFlowState.ref) : null), (0, react.createElement)(SequenceGraph, {
+					})) : callGraphError !== null ? (0, react.createElement)("div", { className: arch_view_module_css_default.notice }, callGraphError) : (0, react.createElement)("div", { className: arch_view_module_css_default.loading }, callGraphLoading ? uiT(language, "callGraphResolving", { s: String(callGraphElapsed) }) : ui(language, "loadingFlow")) : sequenceFlowState === null ? noData : (0, react.createElement)("div", null, (0, react.createElement)("div", { className: arch_view_module_css_default.flowMeta }, (0, react.createElement)("span", { className: arch_view_module_css_default.badge }, sequenceFlowState.source === "code" ? ui(language, "seqCodeBadge") : sequenceFlowState.source === "doc" ? ui(language, "seqDocBadge") : ui(language, "seqAIBadge")), sequenceFlowState.ref !== void 0 ? (0, react.createElement)("span", { className: arch_view_module_css_default.flowTitle }, sequenceFlowState.ref) : null), (0, react.createElement)(SequenceGraph, {
 						result: sequenceFlowState,
 						language,
 						onDynamicRequest: (message) => requestDynamicFigure("seq-edge", {

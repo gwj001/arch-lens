@@ -838,7 +838,13 @@ export class ArchLensService extends TypertRemoteService {
    *   telling the user to rescan first.
    */
   @Remote('callGraph')
-  async remoteCallGraph(request: { language?: string }): Promise<{ ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string }> } | { error: string }> {
+  async remoteCallGraph(request: { language?: string }): Promise<{
+    ok: true
+    source: 'precise' | 'imports'
+    edges: Array<{ from: string; to: string; label: string }>
+    /** True when the precise pass hit its budget: edges are a partial set. */
+    partial?: boolean
+  } | { error: string }> {
     const root = this.resolveRoot()
     if (typeof root !== 'string') return root
     try {
@@ -849,8 +855,8 @@ export class ArchLensService extends TypertRemoteService {
       // remains the fallback for languages without an adapter and for
       // workspaces where resolution finds nothing cross-package.
       const precise = await preciseCalls(this.ctx, this.ctx.fs, root, facts.index, this.sessionPolicy())
-      if (precise !== undefined) {
-        const pairs = aggregatePackageCalls(facts.index, precise)
+      if (precise !== undefined && precise.calls.length > 0) {
+        const pairs = aggregatePackageCalls(facts.index, precise.calls)
         if (pairs.length > 0) {
           const verb = request.language === 'English' ? 'calls' : '调用'
           const edges = pairs.map(pair => {
@@ -861,7 +867,10 @@ export class ArchLensService extends TypertRemoteService {
               label: symbols.length === 0 ? `${verb} ${pair.to}` : `${verb} ${symbols.join(', ')}`,
             }
           })
-          return { ok: true, source: 'precise' as const, edges }
+          // A budget-exhausted pass is still useful, but the client must be
+          // able to say the edge set is partial rather than complete.
+          const partial = precise.notes?.some(note => /budget/i.test(note)) === true
+          return { ok: true, source: 'precise' as const, edges, ...(partial ? { partial: true } : {}) }
         }
       }
       const edges = importEdges(facts.index)

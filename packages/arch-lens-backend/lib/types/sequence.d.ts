@@ -21,7 +21,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
-import type { CodeIndexResult, ResolvedCall } from '@deepseek-ai/dsh-code-index';
+import type { CodeIndexResult, ResolveOutcome, ResolvedCall } from '@deepseek-ai/dsh-code-index';
 import type { ArchLensSequenceResult, ArchLensSequenceMessage } from './types.ts';
 /**
  * Stage 1 (code): derive the call-graph figure from real source-level call
@@ -127,5 +127,5 @@ export declare function resolveSequence(ctx: Context, fs: FileSystem, root: stri
  * @param sandboxPolicy - session-scoped policy for the resolver cache write.
  * @returns resolved calls, or undefined to keep the syntax-level graph.
  */
-export declare function preciseCalls(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, sandboxPolicy?: SandboxExecutionPolicy): Promise<ResolvedCall[] | undefined>;
+export declare function preciseCalls(ctx: Context, fs: FileSystem, root: string, index: CodeIndexResult, sandboxPolicy?: SandboxExecutionPolicy): Promise<ResolveOutcome | undefined>;
 //# sourceMappingURL=sequence.d.ts.map

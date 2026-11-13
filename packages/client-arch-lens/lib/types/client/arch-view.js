@@ -156,7 +156,21 @@ export function ArchView(props) {
     const [callGraphState, setCallGraphState] = useState(null);
     /** 当前图是否来自精确解析（决定徽章文案）。 */
     const [callGraphPrecise, setCallGraphPrecise] = useState(false);
+    /** 精确解析超出预算，边集是部分结果。 */
+    const [callGraphPartial, setCallGraphPartial] = useState(false);
+    /** 首次精确解析要数秒：给等待态一个秒表，避免"卡住了"的观感。 */
+    const [callGraphLoading, setCallGraphLoading] = useState(false);
+    const [callGraphElapsed, setCallGraphElapsed] = useState(0);
     const [callGraphError, setCallGraphError] = useState(null);
+    useEffect(() => {
+        if (!callGraphLoading) {
+            setCallGraphElapsed(0);
+            return;
+        }
+        const started = Date.now();
+        const timer = setInterval(() => setCallGraphElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+        return () => clearInterval(timer);
+    }, [callGraphLoading]);
     const [seqView, setSeqView] = useState('code');
     const [eventsState, setEventsState] = useState(null);
     const [eventsMethodsState, setEventsMethodsState] = useState(null);
@@ -461,18 +475,22 @@ export function ArchView(props) {
         }).catch(() => { });
         // 「调用关系图」数据源（非 AI、只读缓存）：优先精确调用边（编译器解析，
         // 符号级 → 按包聚合），无精确结果时后端回落 import 引用边。
+        setCallGraphLoading(true);
         void directRemote('callGraph', { request: { language } }).then(data => {
             if (generation !== generationRef.current)
                 return;
             if (data !== null && 'ok' in data && data.ok) {
                 setCallGraphState(data.edges);
                 setCallGraphPrecise(data.source === 'precise');
+                setCallGraphPartial(data.partial === true);
                 setCallGraphError(null);
             }
             else if (data !== null && 'error' in data) {
                 setCallGraphError(data.error);
             }
-        }).catch(() => setCallGraphError('调用关系图加载失败'));
+        }).catch(() => setCallGraphError('调用关系图加载失败'))
+            .finally(() => { if (generation === generationRef.current)
+            setCallGraphLoading(false); });
     };
     /** Re-pull EVERY figure for the current workspace root, no backend invalidation. */
     const loadAllFigures = () => {
@@ -2500,7 +2518,9 @@ export function ArchView(props) {
             // 无精确结果时回落 import 引用边）；主流程时序 = sequence 缓存的泳道时序图。
             seqView === 'code'
                 ? callGraphState !== null
-                    ? h('div', null, h('div', { className: css.flowMeta }, h('span', { className: css.badge }, ui(language, callGraphPrecise ? 'seqPreciseBadge' : 'seqCodeBadge')), h('span', { className: css.flowTitle }, ui(language, callGraphPrecise ? 'callGraphPreciseSource' : 'callGraphSource'))), 
+                    ? h('div', null, h('div', { className: css.flowMeta }, h('span', { className: css.badge }, ui(language, callGraphPrecise ? 'seqPreciseBadge' : 'seqCodeBadge')), h('span', { className: css.flowTitle }, ui(language, callGraphPrecise ? 'callGraphPreciseSource' : 'callGraphSource'))), callGraphPartial
+                        ? h('div', { className: css.notice }, ui(language, 'callGraphPartial'))
+                        : null, 
                     // 原生 mermaid flowchart 渲染（LR 自动布局）：包级引用边没有
                     // 方法级时序可下钻，故无「动态画图」；右键节点可追问包间关系。
                     h(MermaidView, {
@@ -2510,7 +2530,9 @@ export function ArchView(props) {
                     }))
                     : callGraphError !== null
                         ? h('div', { className: css.notice }, callGraphError)
-                        : h('div', { className: css.loading }, ui(language, 'loadingFlow'))
+                        : h('div', { className: css.loading }, callGraphLoading
+                            ? uiT(language, 'callGraphResolving', { s: String(callGraphElapsed) })
+                            : ui(language, 'loadingFlow'))
                 : sequenceFlowState === null
                     ? noData
                     : h('div', null, h('div', { className: css.flowMeta }, h('span', { className: css.badge }, sequenceFlowState.source === 'code' ? ui(language, 'seqCodeBadge')

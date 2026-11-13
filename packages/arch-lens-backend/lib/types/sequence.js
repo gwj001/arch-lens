@@ -472,7 +472,7 @@ export async function resolveSequence(ctx, fs, root, sessionId, index, language,
         // language has an adapter), then the syntax-level call graph, then the
         // import-reference view. Each stage is strictly a refinement of the next.
         const resolved = await preciseCalls(ctx, fs, root, index, sandboxPolicy);
-        const fromCalls = buildSequenceFromCalls(index, language, resolved);
+        const fromCalls = buildSequenceFromCalls(index, language, resolved?.calls);
         if (fromCalls !== null) {
             debug(`[arch-lens] resolveSequence: source=code (${fromCalls.messages.length} messages${resolved === undefined ? '' : ', precise'})`);
             return fromCalls;
@@ -566,7 +566,7 @@ export async function preciseCalls(ctx, fs, root, index, sandboxPolicy) {
             ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
         });
         debug(`[arch-lens] precise calls: adapter=${outcome.adapter} edges=${outcome.calls.length}${outcome.notes === undefined ? '' : ` notes=${outcome.notes.join('; ')}`}`);
-        return outcome.calls.length === 0 ? undefined : outcome.calls;
+        return outcome.calls.length === 0 && outcome.notes === undefined ? undefined : outcome;
     }
     catch (error) {
         debug(`[arch-lens] precise calls unavailable: ${error instanceof Error ? error.message : String(error)}`);

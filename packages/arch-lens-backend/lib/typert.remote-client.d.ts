@@ -9,7 +9,7 @@ import type { ArchLensCodeInsight, ArchLensComponentDetail, ArchLensConceptNode,
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$617263684c656e73 {
     analyze: () => Promise<RemoteResult<ArchLensCodeInsight[] | { error: string; }>>
-    callGraph: (request: { language?: string; }) => Promise<RemoteResult<{ ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string; }>; } | { error: string; }>>
+    callGraph: (request: { language?: string; }) => Promise<RemoteResult<{ ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string; }>; partial?: boolean; } | { error: string; }>>
     cancelFollowUp: () => Promise<RemoteResult<{ ok: boolean; }>>
     cancelGeneration: () => Promise<RemoteResult<{ ok: boolean; }>>
     component: (request: { id: string; }) => Promise<RemoteResult<ArchLensComponentDetail | { error: string; }>>
@@ -56,7 +56,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
   interface TypertRemoteMap {
     'archLens/analyze': () => Promise<RemoteResult<ArchLensCodeInsight[] | { error: string; }>>
-    'archLens/callGraph': (request: { language?: string; }) => Promise<RemoteResult<{ ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string; }>; } | { error: string; }>>
+    'archLens/callGraph': (request: { language?: string; }) => Promise<RemoteResult<{ ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string; }>; partial?: boolean; } | { error: string; }>>
     'archLens/cancelFollowUp': () => Promise<RemoteResult<{ ok: boolean; }>>
     'archLens/cancelGeneration': () => Promise<RemoteResult<{ ok: boolean; }>>
     'archLens/component': (request: { id: string; }) => Promise<RemoteResult<ArchLensComponentDetail | { error: string; }>>
@@ -108,7 +108,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'archLens/analyze': TypertRemoteMethod<{  }, ArchLensCodeInsight[] | { error: string; }>
-  readonly 'archLens/callGraph': TypertRemoteMethod<{ readonly 'request': { language?: string; } }, { ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string; }>; } | { error: string; }>
+  readonly 'archLens/callGraph': TypertRemoteMethod<{ readonly 'request': { language?: string; } }, { ok: true; source: 'precise' | 'imports'; edges: Array<{ from: string; to: string; label: string; }>; partial?: boolean; } | { error: string; }>
   readonly 'archLens/cancelFollowUp': TypertRemoteMethod<{  }, { ok: boolean; }>
   readonly 'archLens/cancelGeneration': TypertRemoteMethod<{  }, { ok: boolean; }>
   readonly 'archLens/component': TypertRemoteMethod<{ readonly 'request': { id: string; } }, ArchLensComponentDetail | { error: string; }>

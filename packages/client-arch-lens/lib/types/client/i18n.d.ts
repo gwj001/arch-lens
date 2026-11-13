@@ -150,6 +150,8 @@ declare const UI_COPY: {
         readonly seqAIBadge: "🤖 AI 归纳（非权威，主流程时序）";
         readonly callGraphSource: "真实 import 引用边（非 AI，来自代码索引）";
         readonly callGraphPreciseSource: "真实调用边（符号级，编译器解析，非 AI）";
+        readonly callGraphResolving: "正在精确解析调用关系（编译器前端，首次约数秒）… {s}s";
+        readonly callGraphPartial: "精确解析未完成（超出预算），当前展示已解析的部分";
         readonly generating: "生成{t}…";
         readonly indexingCopy: "正在生成源码级依赖图（首次索引约 1-2 分钟，自动重试中…）";
         readonly failLoad: "{t}加载失败：{msg}";
@@ -353,6 +355,8 @@ declare const UI_COPY: {
         readonly seqAIBadge: "🤖 AI-induced (non-authoritative, main-flow sequence)";
         readonly callGraphSource: "Real import reference edges (no AI, from the code index)";
         readonly callGraphPreciseSource: "Real call edges (symbol-level, compiler-resolved, no AI)";
+        readonly callGraphResolving: "Resolving precise call edges (compiler frontend; a few seconds on first run)… {s}s";
+        readonly callGraphPartial: "Precise resolution hit its budget; showing the edges it completed";
         readonly generating: "Generating {t}…";
         readonly indexingCopy: "Building source-level graph (first index takes 1-2 min; auto-retrying…)";
         readonly failLoad: "{t} failed: {msg}";

@@ -338,6 +338,8 @@ export declare class ArchLensService extends TypertRemoteService {
             to: string;
             label: string;
         }>;
+        /** True when the precise pass hit its budget: edges are a partial set. */
+        partial?: boolean;
     } | {
         error: string;
     }>;
