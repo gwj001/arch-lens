@@ -61,9 +61,9 @@ export class TypertRemoteService extends Service {
  * tree registers it on the root, where it outlives any one Service.
  */
 function provideInvocationAccessor(ctx) {
-    if (Object.hasOwn(ctx.root.reflect.props, 'invocation'))
+    if (Object.hasOwn(ctx[Context.root].reflect.props, 'invocation'))
         return;
-    ctx.root.accessor('invocation', { get: () => undefined });
+    ctx[Context.root].accessor('invocation', { get: () => undefined });
 }
 export function Remote(methodExportOrOptions, context) {
     if (typeof methodExportOrOptions === 'string') {

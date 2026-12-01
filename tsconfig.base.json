@@ -35,7 +35,7 @@
                                           "@deepseek-ai/dsh-typert-protocol":  [
                                                                                    "./packages/typert-protocol/src/index.ts"
                                                                                ]
-                                          // 其余 @deepseek-ai/* 均来自 npm（devDependencies，固定 0.2.2-alpha.3 线）。
+                                          // 其余 @deepseek-ai/* 均来自 npm（devDependencies，固定 0.2.3-alpha.3 线）。
                                       }
                         }
 }

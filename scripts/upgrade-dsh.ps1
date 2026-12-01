@@ -155,6 +155,39 @@ if ($HarnessUsable -and (Test-Path -LiteralPath $hostSrc)) {
   Write-Note '跳过（无 harness 源码）'
 }
 
+# Also re-vendor the manifest's dependency fields. The protocol gains imports
+# over time (0.2.3 added @deepseek-ai/dsh-error + @deepseek-ai/dsh-util-values);
+# copying only the sources leaves the vendored copy unable to resolve them.
+$hostManifest = Join-Path $HarnessDir 'packages\typert\protocol\package.json'
+$vendorManifest = Join-Path $RepoRoot 'packages\typert-protocol\package.json'
+if ($HarnessUsable -and (Test-Path -LiteralPath $hostManifest)) {
+  $hostPkg = [System.IO.File]::ReadAllText($hostManifest, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  $vendorPkg = [System.IO.File]::ReadAllText($vendorManifest, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  $deps = [ordered]@{}
+  foreach ($prop in $hostPkg.dependencies.PSObject.Properties) {
+    $value = [string]$prop.Value
+    if ($value -like 'workspace:*' -or $value -like 'workspace:^' -or $value -like 'workspace:~') { $value = $DshVersion }
+    $deps[$prop.Name] = $value
+  }
+  # Peers the code imports at runtime become real deps: the vendored package
+  # must resolve them itself, it cannot lean on the host's peer wiring.
+  foreach ($prop in $hostPkg.peerDependencies.PSObject.Properties) {
+    if ($prop.Name -eq '@deepseek-ai/cordis') { continue }
+    if ($deps.Contains($prop.Name)) { continue }
+    $deps[$prop.Name] = $DshVersion
+  }
+  $peer = [ordered]@{}
+  foreach ($prop in $hostPkg.peerDependencies.PSObject.Properties) {
+    if ($prop.Name -eq '@deepseek-ai/cordis') { $peer[$prop.Name] = "~$CordisVersion" }
+  }
+  $vendorPkg.dependencies = [pscustomobject]$deps
+  $vendorPkg.peerDependencies = [pscustomobject]$peer
+  $vendorPkg.version = $DshVersion
+  $json = $vendorPkg | ConvertTo-Json -Depth 10
+  [System.IO.File]::WriteAllText($vendorManifest, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+  Write-Ok "vendor 清单依赖已同步（$($deps.Count) 个依赖）"
+}
+
 # ---------------------------------------------------------------------------
 # 3. 重写清单版本
 #    - devDependencies：@deepseek-ai/dsh* 固定到目标版本（编译期类型基线）

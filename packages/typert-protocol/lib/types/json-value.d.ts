@@ -1,7 +1,9 @@
 /**
  * Lossless JSON checks every Remote carrier shares: the Client handle before it
  * queues an uplink item, the Gateway at its wire and codec-less uplink
- * boundaries, and the in-process mock.
+ * boundaries, and the in-process mock. Plain arrays and records built in any
+ * JavaScript realm pass, so a value from an isolated Client plugin's iframe
+ * passes the same checks as one built by the page.
  */
 /**
  * Test whether a value crosses JSON transport without coercion or omission.

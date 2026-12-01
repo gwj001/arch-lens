@@ -53,6 +53,19 @@
   - `import { x } from '@/lib/x'`（tsconfig paths 别名，旧实现当外部包丢弃）。
 
 ### Changed
+- **编译期基线迁移到 DSH 0.2.3-alpha.3**（cordis `4.2.0-alpha.2`）：`scripts/upgrade-dsh.ps1`
+  一条命令完成，本次同时补上三处 0.2.3 的新要求：
+  - vendored typert-protocol 的**清单依赖**也要跟随源码同步（0.2.3 的协议新依赖
+    `@deepseek-ai/dsh-error` 与 `@deepseek-ai/dsh-util-values`，只抄 `src/` 会让类型检查
+    报缺模块、并连带打穿客户端 `RemoteFailure.message`）；脚本现在把 host manifest 的
+    `dependencies`/`peerDependencies` 的 `workspace:*` 映射成目标版本，运行时用到的 peer
+    降级为真实依赖；
+  - typert 生成器新增发布校验：发布 Remote 的包 `files` 必须含
+    `lib/typert.remote-client.d.ts.map`（后端已补）；
+  - 客户端运行在 **React 19**：peer/dev 升到 `react`/`react-dom` `^19.3.1`、
+    `@types/react`/`@types/react-dom` `~19.3`（构建仍把 react 列为 external）；
+  - `engines.node` 收紧为 `^24.22.3 || >=26.13.1`（0.2.3-alpha.1 起的硬门槛）。
+  peer 范围不变（`>=0.2.0-0 <0.3.0-0`），0.2.x 内后续升级不再需要重跑脚本。
 - **编译期基线迁移到 DSH 0.2.2-alpha.3**（cordis `4.0.6-alpha.2`、schemastery
   `3.18.6-alpha.2`）；`peerDependencies` 的 `@deepseek-ai/dsh-llm` 改为**整条 minor 线
   范围** `>=0.2.0-0 <0.3.0-0`——DSH 启动的兼容性判定读这条，所以 **0.2.x 内任何补丁/

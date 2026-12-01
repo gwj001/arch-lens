@@ -1,8 +1,11 @@
 /**
  * Lossless JSON checks every Remote carrier shares: the Client handle before it
  * queues an uplink item, the Gateway at its wire and codec-less uplink
- * boundaries, and the in-process mock.
+ * boundaries, and the in-process mock. Plain arrays and records built in any
+ * JavaScript realm pass, so a value from an isolated Client plugin's iframe
+ * passes the same checks as one built by the page.
  */
+import { hasPlainPrototype } from '@deepseek-ai/dsh-util-values';
 /**
  * Test whether a value crosses JSON transport without coercion or omission.
  * @param value - candidate boundary value.
@@ -28,13 +31,12 @@ function visitJsonValue(value, ancestors) {
         return Number.isFinite(value) && !Object.is(value, -0);
     if (typeof value !== 'object')
         return false;
-    if (ancestors.has(value))
+    if (ancestors.has(value) || !hasPlainPrototype(value))
         return false;
     ancestors.add(value);
     try {
         if (Array.isArray(value)) {
-            if (Object.getPrototypeOf(value) !== Array.prototype
-                || Reflect.ownKeys(value).length !== value.length + 1)
+            if (Reflect.ownKeys(value).length !== value.length + 1)
                 return false;
             for (let index = 0; index < value.length; index++) {
                 if (!Object.hasOwn(value, index) || !visitJsonValue(value[index], ancestors))
@@ -42,9 +44,6 @@ function visitJsonValue(value, ancestors) {
             }
             return true;
         }
-        const prototype = Object.getPrototypeOf(value);
-        if (prototype !== Object.prototype && prototype !== null)
-            return false;
         for (const key of Reflect.ownKeys(value)) {
             if (typeof key !== 'string')
                 return false;
