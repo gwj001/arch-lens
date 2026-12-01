@@ -26,7 +26,7 @@
 |---|---|---|---|
 | `typert-protocol` | 共享 | 从 deepseek-harness 拷贝的 Typert Remote 协议：`@Remote` 装饰器、`TypertRemoteService` 基类、`RemoteResult` 信封 | `packages/typert-protocol/src/index.ts`、`types.ts` |
 | `code-index` | Host | **能力缝 Service Definition**：抽象 `CodeIndex` 服务（`indexWorkspace(root, policy?, factsVersion?)` / `refresh(root)`）+ 线类型（`CodeEntity` / `CodeImport` / `CodePackage` / `CodeIndexResult`）。契约：**提供方必须以 `{v: factsVersion, data}` 版本信封落盘**，事实版本未知（0）时不得持久化 | `packages/code-index/src/index.ts`、`types.ts` |
-| `code-index-tree-sitter` | Host | `ctx.codeIndex` 的 **tree-sitter 提供方**：TS / Python / Java 实体与 import 提取，纯离线 AST、无 LLM，内存 + 磁盘双层缓存（信封读写 `envelope.ts`） | `packages/code-index-tree-sitter/src/index.ts`、`envelope.ts`、`discover.ts`、`*-adapter.ts` |
+| `code-index-tree-sitter` | Host | `ctx.codeIndex` 的 **tree-sitter 提供方**：TS / Python / Java 实体与 import 提取，纯离线 **CST**（具体语法树，非 AST）、无 LLM，内存 + 磁盘双层缓存（信封读写 `envelope.ts`） | `packages/code-index-tree-sitter/src/index.ts`、`envelope.ts`、`discover.ts`、`*-adapter.ts` |
 | `arch-lens-backend` | Host | `ctx.archLens`（`TypertRemoteService`）：扫描、Mermaid 规则图、图注册表与统一写路径、AI 链、会话图生成、文档章节管线 | `packages/arch-lens-backend/src/index.ts` + 下列模块 |
 | `client-arch-lens` | Browser | 浏览器半区：`client.js`（mermaid 内联），悬浮机器人 + 8 Tab 学习台。讲解入口在概念树 / 追问对话框 / 动态出图动作行（「🗣 AI 讲解」，图源附件带 `lastAttachedFigRef` 脏检）；header 📊 旁实时进度徽章（`progressStats` 零 LLM）；调用关系图由 `callGraphToMermaid` 合并平行边（×N）、双向归一 `<-->`、图内 `curve:linear` 渲染；全局 flowchart linear + 宽间距，子图 hover 几何命中 + 浮动按钮 150ms 宽限 | `packages/client-arch-lens/src/client/*` |
 
@@ -118,6 +118,7 @@
 ### 机制 8：代码索引纯离线
 
 - 语言探测（package.json / pyproject.toml / pom.xml）→ 每包 ≤400 文件、每文件 ≤256 KiB → tree-sitter 提取实体/import/调用边；内存 Promise 单飞 + 磁盘 `{v,data}` 信封双层缓存；不做 LSP。
+- **术语更正（CST ≠ AST）**：tree-sitter 产出的是 **CST**（具体语法树）——保留全部 token 与标点、带 `ERROR` 节点、容忍语法错误、可增量重解析。这正是"完全离线、不需要项目能编译"成立的原因：文件里语法有错也照样抽得出实体与 import。真正用 AST 的只有两处：Python 解析 worker 的 stdlib `ast` 回退（`ast.parse`，是 AST），以及 TypeScript 编译器前端（`ts.Program` 的 AST，**用完即弃、不落盘**，见 [design-precise-call-graph.md](design-precise-call-graph.md)）。
 
 ### 机制 9：共享分析层 + 会话图生成 + 终止
 

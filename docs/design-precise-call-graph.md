@@ -24,7 +24,7 @@
 
 ## 1. 为什么做
 
-现状是 tree-sitter 语法树 + 符号表（①，`symbols.ts`）：能解决别名/默认导入/
+现状是 tree-sitter CST + 符号表（①，`symbols.ts`）：能解决别名/默认导入/
 barrel/tsconfig 别名，但**没有类型**，所以这几类永远断链：
 
 - `obj.method()`：不知道 `obj` 的类型，也就不知道方法属于谁；
