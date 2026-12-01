@@ -36,7 +36,7 @@ import { preciseCalls } from './precise.ts'
 import { preciseCallsIf } from './precise.ts'
 import { aggregatePackageCalls } from './symbols.ts'
 import { dependencyFlowchart, entityErDiagram, importEdges, importFlowchart, packageErDiagram, coreFlowchartFromGraph, coreErDiagramFromGraph, overviewFigureFromGraph } from './mermaid.ts'
-import { coreGraph, readCore } from './core.ts'
+import { coreGraph, readCore, ruleCoreFromGraph } from './core.ts'
 import { clearAnalysisProfileCache, regenerateProfileField } from './analysis.ts'
 import type { AnalysisFlow } from './analysis.ts'
 import { emptyLlmStatsSnapshot, llmStatsAdopted, llmStatsSnapshot, hydrateLlmStats, recordLlmCall } from './llm-stats.ts'
@@ -890,9 +890,11 @@ export class ArchLensService extends TypertRemoteService {
 
   /**
    * Core-flow diagram (deps/ER overview) — READ ONLY: built from the cached
-   * core selection + the scanned graph; null when no core cache exists.
-   * Generation (LLM selection) is WRITE-path only (「🤖 AI 生成」 /
-   * regenerateFigure). Never walks the code index.
+   * core selection + the scanned graph; when no core cache matches (fresh
+   * rescan, never generated) it projects the ZERO-LLM rule selection
+   * (`ruleCoreFromGraph`) so the static view is never blank; null only when
+   * the scan found no package. Generation (LLM selection) is WRITE-path only
+   * (「🤖 AI 生成」/ regenerateFigure). Never walks the code index.
    * @param request - diagram kind, role language.
    * @returns mermaid source and core selection, null, or an error.
    */
@@ -901,10 +903,11 @@ export class ArchLensService extends TypertRemoteService {
     const root = this.resolveRoot()
     if (typeof root !== 'string') return root
     try {
-      const core = await readCore(this.ctx.fs, root, request.language ?? '中文', request.methodLevel === true)
-      if (core === null) return null
       const graph = await this.requireGraph()
       if ('error' in graph) return graph
+      const core = await readCore(this.ctx.fs, root, request.language ?? '中文', request.methodLevel === true)
+        ?? ruleCoreFromGraph(graph)
+      if (core === null) return null
       const source = request.kind === 'flowchart'
         ? coreFlowchartFromGraph(graph, core.ids)
         : coreErDiagramFromGraph(graph, core.ids)
@@ -916,10 +919,11 @@ export class ArchLensService extends TypertRemoteService {
 
   /**
    * 架构概览 (rule-built) — READ ONLY (D2): built from the cached core
-   * selection + the scanned graph; null when no core cache exists. There is
-   * NO rule fallback on read — facts appear only after a rescan plus the
-   * user's generate action (「🤖 AI 生成」 / regenerateFigure writes the core
-   * cache). Never walks the code index.
+   * selection + the scanned graph; a missing/stale core cache projects the
+   * ZERO-LLM rule selection instead of an empty state, so a rescan alone is
+   * enough for the static figure. null only when the scan found no package.
+   * Generation (LLM selection) is WRITE-path only (「🤖 AI 生成」 /
+   * regenerateFigure). Never walks the code index.
    * @param request - role language.
    * @returns the overview mermaid + core selection, null, or an error.
    */
@@ -929,10 +933,10 @@ export class ArchLensService extends TypertRemoteService {
     if (typeof root !== 'string') return root
     try {
       const language = request.language ?? '中文'
-      const core = await readCore(this.ctx.fs, root, language, false)
-      if (core === null) return null
       const graph = await this.requireGraph()
       if ('error' in graph) return graph
+      const core = await readCore(this.ctx.fs, root, language, false) ?? ruleCoreFromGraph(graph)
+      if (core === null) return null
       const blurbOf = (id: string): string => {
         const node = graph.nodes.find(candidate => candidate.id === id)
         if (node === undefined) return ''

@@ -1711,8 +1711,9 @@ export function ArchView(props) {
             setCoreDeps({ status: 'error', message: reason instanceof Error ? reason.message : String(reason) });
         });
     };
-    /** 架构概览 (rule-built) — 只读：core 缓存 + 扫描图拼装；null → 空态
-     * （D2：纯规则图同样点了扫描/AI 生成才有，读路径无规则兜底）。 */
+    /** 架构概览 (rule-built) — 只读：core 缓存 + 扫描图拼装；没有 core 缓存时
+     * 后端用扫描事实的规则兜底选包（零 LLM、不落盘），所以只有「扫描结果里
+     * 一个包都没有」才回来 null（空态）。 */
     const fetchOverview = () => {
         const generation = generationRef.current;
         setOverviewFig({ status: 'loading' });
@@ -2590,8 +2591,9 @@ export function ArchView(props) {
                     : overviewFig.status === 'error'
                         ? h('div', { className: css.loading }, uiT(language, 'failLoad', { t: ui(language, 'tabOverview'), msg: overviewFig.message }))
                         : overviewFig.status === 'idle'
-                            // 失效/从未生成 → 无数据空态（不是"正在加载"）：读路径不自动
-                            // 生成，等用户点 🤖 AI 生成 或 🔁 全量重建。
+                            // 扫描事实里没有任何包（空工作区 / 扫描未完成）→ 无数据空态。
+                            // 有包就有图：静态图由扫描事实按规则投影（零 LLM），不再依赖
+                            // AI 选包缓存，所以重扫后不必先点 🤖 AI 生成。
                             ? h('div', { className: css.loading }, ui(language, 'overviewNoData'))
                             : h('div', { className: css.loading }, ui(language, 'loadingScan'))
                 : dynamicFig !== null && dynamicFig.kind === 'overview' && dynamicFig.status === 'ready' && dynamicFig.diagram !== undefined

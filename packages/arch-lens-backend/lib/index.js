@@ -4506,12 +4506,49 @@ async function llmPick(ctx, index, sessionId, language, signal, methods = false,
 	})}`;
 	return validateIds(index, extractCoreJson(await llmText(ctx, index.root, sessionId, prompt, .3, void 0, "core", signal)));
 }
+/** Provenance of the READ-path rule fallback, surfaced as the figure's `ref`. */
+const RULE_CORE_REF = "规则兜底：工作区自身的扫描事实（≤25 个包全取；更大的工作区按扫描依赖度取 25 个），零 LLM、不落盘";
+/**
+* Deterministic core selection from the SCAN GRAPH — the "静态" side of the
+* 架构概览 / 依赖图 read path. Pure rule, zero LLM, zero I/O, NEVER written
+* back: it only projects facts the rescan already produced, so a freshly
+* rescanned workspace has a figure before any generation runs (D2 keeps
+* holding for generation — readCore still refuses stale caches and no read
+* path may call an LLM or persist a selection).
+*
+* Rule: a workspace of at most MAX_CORE packages IS its own core flow; a
+* larger one takes the best-connected packages by scan-edge degree (ties keep
+* graph order), returned in graph order so the figure is stable.
+* @param graph - scanned workspace graph.
+* @returns the rule selection, or null when the scan found no package.
+*/
+function ruleCoreFromGraph(graph) {
+	const ids = graph.nodes.map((node) => node.id);
+	if (ids.length === 0) return null;
+	if (ids.length <= MAX_CORE) return {
+		ids,
+		source: "curated",
+		ref: RULE_CORE_REF
+	};
+	const degree = /* @__PURE__ */ new Map();
+	for (const edge of graph.edges) {
+		degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
+		degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
+	}
+	const picked = new Set([...ids].sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0)).slice(0, MAX_CORE));
+	return {
+		ids: ids.filter((id) => picked.has(id)),
+		source: "curated",
+		ref: RULE_CORE_REF
+	};
+}
 /**
 * READ-ONLY core selection: serve the versioned cache when its facts version
 * matches; null when absent/stale. NEVER generates (no profile, no LLM pick,
-* no deterministic fallback, no cache write) — generation is owned by the
-* write paths (AI 生成 / regenerate). D2: 架构概览 has no rule fallback on
-* read — facts appear only after a rescan plus the user's generate action.
+* no cache write) — generation is owned by the write paths (AI 生成 /
+* regenerate). Callers that render a figure may fall back to
+* `ruleCoreFromGraph` (pure rule over scan facts, still zero LLM and no
+* write), which is what makes 架构概览 non-empty right after a rescan.
 * @param fs - filesystem service.
 * @param root - workspace root.
 * @param language - role language (cache key).
@@ -8355,9 +8392,11 @@ let ArchLensService = (() => {
 		}
 		/**
 		* Core-flow diagram (deps/ER overview) — READ ONLY: built from the cached
-		* core selection + the scanned graph; null when no core cache exists.
-		* Generation (LLM selection) is WRITE-path only (「🤖 AI 生成」 /
-		* regenerateFigure). Never walks the code index.
+		* core selection + the scanned graph; when no core cache matches (fresh
+		* rescan, never generated) it projects the ZERO-LLM rule selection
+		* (`ruleCoreFromGraph`) so the static view is never blank; null only when
+		* the scan found no package. Generation (LLM selection) is WRITE-path only
+		* (「🤖 AI 生成」/ regenerateFigure). Never walks the code index.
 		* @param request - diagram kind, role language.
 		* @returns mermaid source and core selection, null, or an error.
 		*/
@@ -8365,10 +8404,10 @@ let ArchLensService = (() => {
 			const root = this.resolveRoot();
 			if (typeof root !== "string") return root;
 			try {
-				const core = await readCore(this.ctx.fs, root, request.language ?? "中文", request.methodLevel === true);
-				if (core === null) return null;
 				const graph = await this.requireGraph();
 				if ("error" in graph) return graph;
+				const core = await readCore(this.ctx.fs, root, request.language ?? "中文", request.methodLevel === true) ?? ruleCoreFromGraph(graph);
+				if (core === null) return null;
 				const source = request.kind === "flowchart" ? coreFlowchartFromGraph(graph, core.ids) : coreErDiagramFromGraph(graph, core.ids);
 				return {
 					kind: request.kind,
@@ -8381,10 +8420,11 @@ let ArchLensService = (() => {
 		}
 		/**
 		* 架构概览 (rule-built) — READ ONLY (D2): built from the cached core
-		* selection + the scanned graph; null when no core cache exists. There is
-		* NO rule fallback on read — facts appear only after a rescan plus the
-		* user's generate action (「🤖 AI 生成」 / regenerateFigure writes the core
-		* cache). Never walks the code index.
+		* selection + the scanned graph; a missing/stale core cache projects the
+		* ZERO-LLM rule selection instead of an empty state, so a rescan alone is
+		* enough for the static figure. null only when the scan found no package.
+		* Generation (LLM selection) is WRITE-path only (「🤖 AI 生成」 /
+		* regenerateFigure). Never walks the code index.
 		* @param request - role language.
 		* @returns the overview mermaid + core selection, null, or an error.
 		*/
@@ -8393,10 +8433,10 @@ let ArchLensService = (() => {
 			if (typeof root !== "string") return root;
 			try {
 				const language = request.language ?? "中文";
-				const core = await readCore(this.ctx.fs, root, language, false);
-				if (core === null) return null;
 				const graph = await this.requireGraph();
 				if ("error" in graph) return graph;
+				const core = await readCore(this.ctx.fs, root, language, false) ?? ruleCoreFromGraph(graph);
+				if (core === null) return null;
 				const blurbOf = (id) => {
 					const node = graph.nodes.find((candidate) => candidate.id === id);
 					if (node === void 0) return "";

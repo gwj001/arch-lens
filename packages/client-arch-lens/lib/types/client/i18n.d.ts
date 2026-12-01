@@ -106,7 +106,7 @@ declare const UI_COPY: {
         readonly drawUntitled: "（无标题）";
         readonly tipDraw: "动态出图：输入文字描述要画的图，LLM 依据推断查证数据画图并给概要；每次生成分配图号（dynamic-N），可删除、可追问重画、可保存锁定图号";
         readonly coreBadgeFlow: "🤖 AI 选核心（非权威）";
-        readonly coreBadgeCurated: "🧭 规则兜底（入口包 + import 邻居）";
+        readonly coreBadgeCurated: "🧭 规则兜底（零 LLM）";
         readonly loadingScan: "正在加载工作区…";
         readonly noFactsHint: "还没有扫描结果。事实缓存只能由「↻ 重新扫描」建立（打开面板/切换页签只加载缓存，不会自动扫描或生成）。";
         readonly noFactsTitle: "还没有扫描结果";
@@ -161,9 +161,9 @@ declare const UI_COPY: {
         readonly tipFlow: "流程图：文档流程块逐字渲染（有据）；无文档时按视角 AI 归纳——事件驱动 / 数据管道两视角一次生成、切换即看；点 🤖 AI 生成同时重生成两视角";
         readonly tipInteraction: "核心交互图：生产者 → 事件 → 消费者，点击事件节点查看详情";
         readonly noDataFigure: "暂无数据：点击 🤖 AI 生成，从当前代码生成此图";
-        readonly overviewNoData: "暂无数据：这张图由「AI 选出的核心包」+ 规则拼装，重扫会清空核心包选择。点 🤖 AI 生成 重建（一次 LLM 选包，之后零 LLM）。";
+        readonly overviewNoData: "暂无数据：这次扫描没有发现任何包（工作区为空或扫描未完成）。点 ↻ 重新扫描重建事实；「AI 生成」子页签仍是可选的 LLM 分层总览。";
         readonly tipDeps: "依赖图（Mermaid）：包间 peerDependencies 关系";
-        readonly tipOverview: "架构概览：核心包 + 一句话职责 + 源码 import 边（AI 选包、规则拼装，零 LLM）；「AI 生成」子页签 = 纯 LLM 分层总览（点 🤖 AI 生成后内联展示，讲解跟随当前子页签）";
+        readonly tipOverview: "架构概览：核心包 + 一句话职责 + 源码 import 边（核心包按扫描事实规则选取、规则拼装，零 LLM；重扫后可立即出图）；「AI 生成」子页签 = 纯 LLM 分层总览（点 🤖 AI 生成后内联展示，讲解跟随当前子页签）";
         readonly tipCatalog: "包目录 # 职责：{count} 个包，点击任意一行查看详情并 AI 讲解";
         readonly loadFailed: "加载失败：{msg}";
         readonly detailFailed: "详情读取失败";
@@ -312,7 +312,7 @@ declare const UI_COPY: {
         readonly drawUntitled: "(untitled)";
         readonly tipDraw: "Dynamic draw: type what figure you want; the LLM draws it from LLM-inferred, verified scan data with a summary; every draw gets a scene id (dynamic-N) — delete, follow-up redraw, and save-to-lock are all per scene";
         readonly coreBadgeFlow: "🤖 AI-picked core (non-authoritative)";
-        readonly coreBadgeCurated: "🧭 Rule fallback (entry pkgs + import neighbors)";
+        readonly coreBadgeCurated: "🧭 Rule fallback (zero LLM)";
         readonly loadingScan: "Loading workspace…";
         readonly noFactsHint: "No scan results yet. Fact caches are built only by «↻ Rescan» (opening the panel / switching tabs only loads caches, never scans or generates).";
         readonly noFactsTitle: "No scan results yet";
@@ -367,9 +367,9 @@ declare const UI_COPY: {
         readonly tipFlow: "Flow: doc flow block rendered verbatim (grounded); otherwise AI-induced by viewpoint — Event-driven / Data pipeline are generated together in one call, switching is instant; 🤖 AI generate regenerates both";
         readonly tipInteraction: "Interactions: producer → event → consumer; click an event for details";
         readonly noDataFigure: "No data yet: click 🤖 AI generate to derive this figure from the current code";
-        readonly overviewNoData: "No data yet: this figure = AI-picked core packages + rule assembly, and a rescan clears the core selection. Click 🤖 AI generate to rebuild it (one LLM pick, then no LLM).";
+        readonly overviewNoData: "No data yet: this scan found no package at all (empty workspace or an unfinished scan). Rescan to rebuild the facts; the AI tab still offers an optional LLM-layered overview.";
         readonly tipDeps: "Dependencies (Mermaid): peerDependencies between packages";
-        readonly tipOverview: "Overview: core packages + one-line duties + source import edges (AI-picked core, rule-built, zero LLM); the \"AI\" sub-tab is the pure-LLM layered overview (shown inline after 🤖 AI generate; explain follows the active sub-tab)";
+        readonly tipOverview: "Overview: core packages + one-line duties + source import edges (the core set is picked by rule from the scan facts, zero LLM, so a rescan alone renders it); the \"AI\" sub-tab is the pure-LLM layered overview (shown inline after 🤖 AI generate; explain follows the active sub-tab)";
         readonly tipCatalog: "Catalog # duty: {count} packages — click a row for details and AI explain";
         readonly loadFailed: "Failed to load: {msg}";
         readonly detailFailed: "Failed to read details";

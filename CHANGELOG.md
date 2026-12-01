@@ -76,6 +76,15 @@
   `field | resolve` 二选一，新增 `TypertResourceResolveInput`）。
 
 ### Fixed
+- **「架构概览」静态图在重扫后空白**：静态页原来只认 `core` 缓存，而核心包选择只由
+  `🤖 AI 生成 / 🔁 全量重建` 写入（读/写分离 D2 下读路径从不生成），所以重新扫描后
+  `index/` 里没有 `.arch-lens-core-*.json` → `overviewFigure` 返回 null → 只剩一行
+  「暂无数据」（早前只补了空态文案，见下方该条）。现在读路径在无匹配 core 缓存时用
+  **扫描事实的确定性规则兜底** `ruleCoreFromGraph`：≤25 个包全取（工作区本身就是核心
+  流），更大的工作区按扫描依赖度取前 25，按图形顺序返回；零 LLM、零 I/O、**不落盘**
+  （不把规则选择固化成缓存），徽章标 `🧭 规则兜底（零 LLM）`，`source:'flow'` 的 AI
+  选择仍可覆盖。依赖/ER 页（`mermaidCore`）同样兜底，`readCore` 的只读契约与
+  `read-only.spec` 不变；空态只剩「扫描结果里一个包都没有」这一种。
 - **Windows 上索引路径未相对化**（`discover.relPath` 只规范化了 root 一侧）：fs 服务给出
   的 display path 用反斜杠、调用方传的 root 用正斜杠，前缀比对必然失败 → 索引里每个文件的
   `entity.file` / `imports.from` / `entryFiles` 都保留成 `D:/…` 绝对路径，进而让精确解析把

@@ -13,7 +13,7 @@ import type { FileSystem } from '@deepseek-ai/dsh-fs';
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CodeIndexResult } from '@deepseek-ai/dsh-code-index';
-import type { ArchLensCoreGraph } from './types.ts';
+import type { ArchLensCoreGraph, ArchLensGraph } from './types.ts';
 /**
  * The AUTHORITATIVE core cache file name, exported for the figure registry
  * (`figures.ts`): consumers must never re-spell cache names.
@@ -22,12 +22,30 @@ import type { ArchLensCoreGraph } from './types.ts';
  * @returns the CACHE_DIR-relative cache file name.
  */
 export declare function coreCacheName(language: string, methods?: boolean): string;
+/** Provenance of the READ-path rule fallback, surfaced as the figure's `ref`. */
+export declare const RULE_CORE_REF = "\u89C4\u5219\u515C\u5E95\uFF1A\u5DE5\u4F5C\u533A\u81EA\u8EAB\u7684\u626B\u63CF\u4E8B\u5B9E\uFF08\u226425 \u4E2A\u5305\u5168\u53D6\uFF1B\u66F4\u5927\u7684\u5DE5\u4F5C\u533A\u6309\u626B\u63CF\u4F9D\u8D56\u5EA6\u53D6 25 \u4E2A\uFF09\uFF0C\u96F6 LLM\u3001\u4E0D\u843D\u76D8";
+/**
+ * Deterministic core selection from the SCAN GRAPH — the "静态" side of the
+ * 架构概览 / 依赖图 read path. Pure rule, zero LLM, zero I/O, NEVER written
+ * back: it only projects facts the rescan already produced, so a freshly
+ * rescanned workspace has a figure before any generation runs (D2 keeps
+ * holding for generation — readCore still refuses stale caches and no read
+ * path may call an LLM or persist a selection).
+ *
+ * Rule: a workspace of at most MAX_CORE packages IS its own core flow; a
+ * larger one takes the best-connected packages by scan-edge degree (ties keep
+ * graph order), returned in graph order so the figure is stable.
+ * @param graph - scanned workspace graph.
+ * @returns the rule selection, or null when the scan found no package.
+ */
+export declare function ruleCoreFromGraph(graph: ArchLensGraph): ArchLensCoreGraph | null;
 /**
  * READ-ONLY core selection: serve the versioned cache when its facts version
  * matches; null when absent/stale. NEVER generates (no profile, no LLM pick,
- * no deterministic fallback, no cache write) — generation is owned by the
- * write paths (AI 生成 / regenerate). D2: 架构概览 has no rule fallback on
- * read — facts appear only after a rescan plus the user's generate action.
+ * no cache write) — generation is owned by the write paths (AI 生成 /
+ * regenerate). Callers that render a figure may fall back to
+ * `ruleCoreFromGraph` (pure rule over scan facts, still zero LLM and no
+ * write), which is what makes 架构概览 non-empty right after a rescan.
  * @param fs - filesystem service.
  * @param root - workspace root.
  * @param language - role language (cache key).

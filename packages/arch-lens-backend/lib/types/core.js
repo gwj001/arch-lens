@@ -104,12 +104,43 @@ async function llmPick(ctx, index, sessionId, language, signal, methods = false,
     const out = await llmText(ctx, index.root, sessionId, prompt, 0.3, undefined, 'core', signal);
     return validateIds(index, extractCoreJson(out));
 }
+/** Provenance of the READ-path rule fallback, surfaced as the figure's `ref`. */
+export const RULE_CORE_REF = '规则兜底：工作区自身的扫描事实（≤25 个包全取；更大的工作区按扫描依赖度取 25 个），零 LLM、不落盘';
+/**
+ * Deterministic core selection from the SCAN GRAPH — the "静态" side of the
+ * 架构概览 / 依赖图 read path. Pure rule, zero LLM, zero I/O, NEVER written
+ * back: it only projects facts the rescan already produced, so a freshly
+ * rescanned workspace has a figure before any generation runs (D2 keeps
+ * holding for generation — readCore still refuses stale caches and no read
+ * path may call an LLM or persist a selection).
+ *
+ * Rule: a workspace of at most MAX_CORE packages IS its own core flow; a
+ * larger one takes the best-connected packages by scan-edge degree (ties keep
+ * graph order), returned in graph order so the figure is stable.
+ * @param graph - scanned workspace graph.
+ * @returns the rule selection, or null when the scan found no package.
+ */
+export function ruleCoreFromGraph(graph) {
+    const ids = graph.nodes.map(node => node.id);
+    if (ids.length === 0)
+        return null;
+    if (ids.length <= MAX_CORE)
+        return { ids, source: 'curated', ref: RULE_CORE_REF };
+    const degree = new Map();
+    for (const edge of graph.edges) {
+        degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
+        degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
+    }
+    const picked = new Set([...ids].sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0)).slice(0, MAX_CORE));
+    return { ids: ids.filter(id => picked.has(id)), source: 'curated', ref: RULE_CORE_REF };
+}
 /**
  * READ-ONLY core selection: serve the versioned cache when its facts version
  * matches; null when absent/stale. NEVER generates (no profile, no LLM pick,
- * no deterministic fallback, no cache write) — generation is owned by the
- * write paths (AI 生成 / regenerate). D2: 架构概览 has no rule fallback on
- * read — facts appear only after a rescan plus the user's generate action.
+ * no cache write) — generation is owned by the write paths (AI 生成 /
+ * regenerate). Callers that render a figure may fall back to
+ * `ruleCoreFromGraph` (pure rule over scan facts, still zero LLM and no
+ * write), which is what makes 架构概览 non-empty right after a rescan.
  * @param fs - filesystem service.
  * @param root - workspace root.
  * @param language - role language (cache key).

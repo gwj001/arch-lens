@@ -107,7 +107,8 @@
 
 ### 机制 7：核心子图（deps / ER 的默认视图）
 
-- LLM 从索引摘要选 4–25 个核心包（校验 ∈ 索引，`source:'flow'`）；失败回退"入口包+import 邻居"（`source:'curated'`，**故意不写缓存**，下次重试）。deps/ER 只渲染核心子图；边由 `importEdges` 规则聚合（零 LLM）。
+- LLM 从索引摘要选 4–25 个核心包（校验 ∈ 索引，`source:'flow'`）；失败回退"入口包+import 邻居"（`source:'curated'`，**故意不写缓存**，下次重试）。deps/ER/架构概览只渲染核心子图；边由 `importEdges` 规则聚合（零 LLM）。
+- **读取侧规则兜底**（重扫后静态图不再空白）：`readCore` 仍是严格只读（无匹配缓存 → null，D2 不变），但 架构概览（`overviewFigure` 与 deps/ER 的 `mermaidCore`）在 null 时投影 `ruleCoreFromGraph(graph)` —— 纯扫描事实的确定性选包：**≤25 个包全取**（整个工作区就是核心流），更大的工作区按**扫描依赖度**取前 25（并列保持图形顺序），返回值按图形顺序排列以便稳定渲染。零 LLM、零 I/O、**不落盘**（永不把规则选择固化成缓存），徽章标 `🧭 规则兜底（零 LLM）`；`🤖 AI 生成 / 🔁 全量重建` 仍以 `source:'flow'` 覆盖。空态只剩一种：扫描结果里一个包都没有。
 
 ### 机制 8：代码索引纯离线
 
@@ -189,7 +190,7 @@
 | ② 时序 | `seq` | 缓存 → 文档「## 时序」→ 档案 seqMessages → LLM | `doc` / `flow` | `.arch-lens-sequence-<lang>.json`（对象 `{source,messages}`；裸数组兼容读） |
 | ③ 流程图 | `flow-event` / `flow-pipeline` | 缓存（语言+角度）→ 文档围栏 → 档案 flow[angle] → LLM | `doc` / `flow` | `.arch-lens-flow-<lang>-<angle>.json` |
 | ④ 交互 | `interaction` | 缓存 → 档案 events → LLM | `flow` | `.arch-lens-events-<lang>.json` |
-| ⑤ 依赖 | `core` | 缓存 → 档案 coreIds → LLM 选包 → curated 回退（不缓存）+ `importEdges` 画边 | `flow` / `curated` | `.arch-lens-core-<lang>.json` |
+| ⑤ 依赖 | `core` | 缓存 →（读路径：扫描图规则兜底 `ruleCoreFromGraph`，零 LLM 不落盘）→ 档案 coreIds → LLM 选包 → curated 回退（不缓存）+ `importEdges` 画边 | `flow` / `curated` | `.arch-lens-core-<lang>.json` |
 | ⑥ ER | `core` | 同上（同一份核心选择，视图规则生成） | `flow` / `curated` | 同上 |
 | ⑦ 目录 | `duties` | 缓存 → LLM 分批职责（按缺失 id 增量） | `flow` | `.arch-lens-summaries-<lang>.json` |
 
