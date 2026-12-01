@@ -30,6 +30,11 @@
 | `arch-lens-backend` | Host | `ctx.archLens`（`TypertRemoteService`）：扫描、Mermaid 规则图、图注册表与统一写路径、AI 链、会话图生成、文档章节管线 | `packages/arch-lens-backend/src/index.ts` + 下列模块 |
 | `client-arch-lens` | Browser | 浏览器半区：`client.js`（mermaid 内联），悬浮机器人 + 8 Tab 学习台。讲解入口在概念树 / 追问对话框 / 动态出图动作行（「🗣 AI 讲解」，图源附件带 `lastAttachedFigRef` 脏检）；header 📊 旁实时进度徽章（`progressStats` 零 LLM）；调用关系图由 `callGraphToMermaid` 合并平行边（×N）、双向归一 `<-->`、图内 `curve:linear` 渲染；全局 flowchart linear + 宽间距，子图 hover 几何命中 + 浮动按钮 150ms 宽限 | `packages/client-arch-lens/src/client/*` |
 
+客户端产物与宿主 DSH 的两处已知差异（0.2.x）：
+
+- **样式注入是旧形态**：本仓库用自带 tsdown 助手把 CSS Modules 编译成 `<style data-plugin-css>` 由模块工厂自己插入，而 0.2.2+ 的 client 预设改为在 `meta.stylesheets` 里登记、由 renderer 统一安装。旧形态仍能正常显示，但**停用/热替换插件后样式会残留到页面刷新**；要彻底对齐需改用宿主的 `clientBundle` 预设并产出 `meta`。
+- **客户端包按包根做 type-only 引用**：`PropsRuntime` 仍从 `@deepseek-ai/dsh-client-ui-slots` 根导入（0.2.3-alpha.2 起推荐 `<包名>/client`，但根导入的类型/浏览器两种兼容承诺仍保留）。
+
 后端模块按职责分层：
 
 - **事实与缓存内核**：`fact-cache.ts`（版本信封读写 + `selectiveInvalidate` 两段式失效）、`figures.ts`（**图注册表**：图清单 / 权威文件名 / deps 规则 / 统一写入口 `writeFigure` / `runEntityFigurePass` / `readIndexFacts`）；

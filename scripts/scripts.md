@@ -100,8 +100,13 @@ active Service "archLens" is unavailable`——机器人图标还在（前端产
 1. 解析目标 DSH 版本（`-DshVersion` > 本地 harness `package.json` > npm dist-tag）；
 2. 从 harness 源码重抄 vendored `packages/typert-protocol/src`（协议随宿主演进；这个包
    **必须留在本 workspace 内**——typert 生成器只认「face 内」的协议包，换成 npm 依赖会
-   直接构建失败 `publishes Remote artifacts but has no Remote method`）；
-3. 重写五处清单 + vendored 包的 `@deepseek-ai/*` 版本：`devDependencies` 固定到目标
+   直接构建失败 `publishes Remote artifacts but has no Remote method`），**并同步它的
+   清单依赖**：把宿主 manifest 的 `dependencies`/`peerDependencies` 里 `workspace:*`
+   映射成目标版本、把运行时用到的 peer（如 `@deepseek-ai/dsh-error`）降级为真实依赖。
+   只抄 `src/` 不够——0.2.3 的协议新增了 `dsh-error` 与 `dsh-util-values` 两个导入，
+   缺依赖会报 `Cannot find module`、`has no exported member`，并连带打穿客户端
+   `RemoteFailure.message` 的类型；
+3. 重写六处清单 + vendored 包的 `@deepseek-ai/*` 版本：`devDependencies` 固定到目标
    版本，`peerDependencies` 的 `@deepseek-ai/dsh*` 改成**整条 minor 线范围**
    （`>=0.2.0-0 <0.3.0-0` 这种）——DSH 兼容性判定读的就是这条，**0.2.x 内任何补丁/
    预发布升级都不会再停用插件，连脚本都不用重跑**，跨 minor 才需要重新对齐；
@@ -109,6 +114,28 @@ active Service "archLens" is unavailable`——机器人图标还在（前端产
    `patchedDependencies` 与 `minimumReleaseAgeExclude`；
 5. `pnpm install` → `typecheck` → `build` → `test` → `peers check` → `check-contract`；
 6. 调 `link-arch-lens.ps1` 重新挂载 profile（幂等）。
+
+**脚本管不到、需要人工跟的部分**（升级后按官方 `docs/upgrade-guide/` 逐条核对）：
+
+| 官方指引 | 对本仓库的影响 |
+|---|---|
+| `v0.2.3-alpha.2/react-19-client-runtime` | 客户端跑 React 19：`react`/`react-dom` → `^19.3.1`、`@types/react(-dom)` → `~19.3`（**脚本不自动改这两个包**，跨线升级时要手动改）；构建继续把 react 列为 external |
+| `v0.2.3-alpha.2/client-packages-dynamic-plugins` | `ui-slots`/`ui-primitives`/`ui-dockkit` 变成 `immediately` 动态插件包；推荐按 `<包名>/client` 引用。本仓库只做 **type-only** 根导入，旧写法仍受支持，属"可现代化、非必须" |
+| `v0.2.2-rc.2/client-module-metadata` | 新预设把 CSS 交给 renderer 安装、类名改为 `<hash>_<local>`；本仓库 bundle 仍自带 `<style data-plugin-css>` 注入（旧形态），**能正常显示**，但停用/热替换后样式残留到页面刷新 |
+| `v0.2.3-alpha.1/node-24-22-3` | Node 门槛 24.22.3+ / 26.13.1+；`engines.node` 已收紧 |
+| `v0.2.2-rc.3/cordis-loader-entry-validation` | profile 的 `cordis.patch.yml` 按 YAML 1.2 校验条目选项；本仓库由 `toggle-arch-lens.ps1` 写入的条目合法（`insert` 数组 + `id`/`name`/`config`/`disabled: false`），升级后可用 `dsh --dump-config` 复核无 `invalid entry options` |
+| `v0.2.2-rc.3/profile-context-overlay-paths` | `ctx.profileContext.overlays` → `overlayPaths`；本仓库不读该字段，无影响 |
+| `v0.2.2-rc.4/workspace-write-boundary-follows-root` | `workspace-write` 边界跟随 session 工作目录；本仓库只写工作区内 `index/`，无影响 |
+| `v0.2.2-rc.2/package-export-cleanup` | 移除 7 个 `/brand` 等子路径；本仓库未使用 |
+| `v0.2.2-rc.1/plugin-update-method`、`v0.2.3-alpha.2/bundle-row-package-selection` | 插件管理 API / bundle 行选包；本仓库用 profile patch 里**按路径**插入行，无影响 |
+
+**升级后自检**（脚本全绿也要做）：
+
+1. `dsh --dump-config`：确认没有 `invalid entry options` / `invalid config`，且
+   `arch-lens-backend-local`、`ui-arch-lens-local`、`code-index-tree-sitter-local` 三行在；
+2. 启动日志搜 `disabling profile plugin row`：不应出现 arch-lens 的三行；
+3. 打开学习台：悬浮机器人能开、任一 Tab 能出图（说明 Remote 与 typert 路由都通）；
+4. 后端 `@Remote` 方法集没变时 `check-contract` 应直接通过（它比对 client bundle 内联的方法表）。
 
 **用法**（在 arch-lens 项目根目录执行）：
 
@@ -122,7 +149,7 @@ pwsh -NoProfile -File scripts/upgrade-dsh.ps1
 
 **参数**：
 
-- `-DshVersion <版本>`：目标 DSH 版本，例如 `0.2.2-alpha.3`；缺省自动解析
+- `-DshVersion <版本>`：目标 DSH 版本，例如 `0.2.3-alpha.3`；缺省自动解析
   （优先读本地 harness checkout，找不到才问 npm dist-tag）；
 - `-HarnessDir <路径>`：DSH 源码目录；缺省依次 `$env:DSH_HARNESS_DIR`、本仓库同级
   `..\..\deepseek-harness`。找不到时不重抄 vendored 协议，只改版本号；

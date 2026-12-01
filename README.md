@@ -112,18 +112,27 @@ pnpm exec tsdown --config tsdown.config.ts --env.DSH_BUILD_FACE client # client 
 
 ### 依赖与版本对齐
 
-- 编译期 `@deepseek-ai/*` 依赖来自 npm，统一锁定 **0.2.2-alpha.3 线**（`devDependencies`
-  精确版本）；`peerDependencies` 里的 `@deepseek-ai/dsh-llm` 用**整条 minor 线范围**
+- 编译期 `@deepseek-ai/*` 依赖来自 npm，统一锁定 **0.2.3-alpha.3 线**（`devDependencies`
+  精确版本），伴生 `@deepseek-ai/cordis` `4.2.0-alpha.2`、`@deepseek-ai/schemastery`
+  `3.20.0-alpha.2`；`peerDependencies` 里的 `@deepseek-ai/dsh-llm` 用**整条 minor 线范围**
   `>=0.2.0-0 <0.3.0-0`——DSH 启动的插件兼容性判定读的就是这条，所以 **0.2.x 内任何
   补丁/预发布升级都不会再停用插件，也不用改仓库**；只有跨 minor（0.3）才需要重新对齐；
+- **宿主侧硬门槛（0.2.3 起）**：Node `^24.22.3 || >=26.13.1`（`engines.node` 已收紧）；
+  浏览器半区运行 **React 19**——peer/dev 为 `react`/`react-dom` `^19.3.1`、
+  `@types/react`/`@types/react-dom` `~19.3`；构建把 react 列为 external，运行时从宿主的
+  共享模块表取，不要自带副本；
 - **DSH 跨线升级后**用一键脚本重新对齐：[scripts/scripts.md](scripts/scripts.md) 的
-  upgrade-dsh 一节（`scripts\upgrade-dsh.ps1`）；
+  upgrade-dsh 一节（`scripts\upgrade-dsh.ps1`），其中也列了**脚本管不到、要人工对照
+  官方 `docs/upgrade-guide/` 的部分**（React 19 这类框架升级、客户端包形态变化等）；
 - **运行时由宿主 DSH 提供**：后端 bundle 把所有 `@deepseek-ai/*` external 化，npm 副本只
   用于编译期类型；浏览器端 bundle 自包含内联；
 - **vendored `dsh-typert-protocol` 必须留在本 workspace 内**（不能换成 npm 依赖，也不能
   指向本地 harness）：typert 生成器只认「face 内」的协议包，换成 npm 后 `@Remote` 装饰器
   不再被识别，构建直接报 `publishes Remote artifacts but has no Remote method`。升级宿主
-  时由 upgrade-dsh 从 harness 源码重抄其 `src` 并同步版本号；
+  时由 upgrade-dsh 从 harness 源码重抄其 `src`，**并同步清单依赖**——协议会随宿主新增
+  导入（0.2.3 加了 `@deepseek-ai/dsh-error`、`dsh-util-values`），只抄源码会缺模块；
+  另外发布 Remote 的包，`files` 必须列全 `lib/typert.remote-client.{js,d.ts,d.ts.map}`，
+  否则 typert 生成器直接报 `package files must include …`；
 - 全部 `@deepseek-ai/*` 均已 npm 化，无机器耦合路径（`tsconfig.base.json` 仅剩本地
   workspace 包与 vendored 的映射）；`typertPlugin` 生成器来自 npm 包
   `@deepseek-ai/dsh-typert-generator/tsdown`。

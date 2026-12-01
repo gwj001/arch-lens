@@ -17,7 +17,7 @@
     6. 重新挂载到 DSH web profile。
 
 .PARAMETER DshVersion
-  目标 DSH 版本，例如 0.2.2-alpha.3。缺省自动解析（优先本地 harness）。
+  目标 DSH 版本，例如 0.2.3-alpha.3。缺省自动解析（优先本地 harness）。
 
 .PARAMETER HarnessDir
   DSH 源码 checkout 目录。缺省依次尝试 $env:DSH_HARNESS_DIR、本仓库同级
@@ -36,7 +36,7 @@
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade-dsh.ps1
 
 .EXAMPLE
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade-dsh.ps1 -DshVersion 0.2.2-alpha.3 -SkipTests
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade-dsh.ps1 -DshVersion 0.2.3-alpha.3 -SkipTests
 #>
 [CmdletBinding()]
 param(
@@ -111,7 +111,7 @@ if ($DshVersion -eq '') {
   }
 }
 if ($DshVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
-  Write-Error "目标 DSH 版本不合法：$DshVersion（需要语义化版本，如 0.2.2-alpha.3）"
+  Write-Error "目标 DSH 版本不合法：$DshVersion（需要语义化版本，如 0.2.3-alpha.3）"
 }
 
 # peer 范围取「整条 minor 线」而不是精确版本：DSH 0.2.x 内任何补丁/预发布升级都
